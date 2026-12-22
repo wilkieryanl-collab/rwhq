@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Subscription cutter</title>
+<meta name="claude:search" content="A personal subscription tracker and canceller. Shows every recurring charge as a block sized by monthly cost, marks what to cancel and why, groups services that overlap, and opens each vendor's cancel page in one click. Checks Gmail for new charges, price rises and cancellation confirmations, and imports card statements. Pale ice background with hot pink cancel buttons. Also known as a subscription manager or recurring bill tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e6f5fa);--soft:light-dark(#3b5a67,#a3c3cf);
+--card:light-dark(#fff,#0d3140);--line:light-dark(#b9d9e4,#1f4a5b);--pink:#ff2e7e;--pinktext:light-dark(#b8004f,#ff8ab5);
+--keep:light-dark(#06222e,#cfe9f2);--keepink:light-dark(#fff,#06222e);--check:light-dark(#8cc5d9,#2b6c85);--checkink:light-dark(#06222e,#fff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.band>*{max-width:1240px;margin-inline:auto}
+h1,h2,h3,.fig{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,5.2vw,52px);max-width:19ch;text-wrap:balance}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:19px;line-height:1.2}
+p{margin:0}.soft{color:var(--soft)}.small{font-size:14px}
+button,.btn{font:600 15px/1.2 Inter,system-ui,sans-serif;min-height:44px;padding:10px 16px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.go{background:var(--pink);border-color:var(--pink);color:#06222e}.solid{background:var(--ink);color:var(--bg)}
+.plain{border-color:transparent;text-decoration:underline;text-underline-offset:3px;padding-inline:8px;font-weight:500}
+button:hover,.btn:hover{filter:brightness(1.07)}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+input,select{font:16px Inter,system-ui,sans-serif;min-height:44px;width:100%;padding:8px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+label{font-size:14px;font-weight:500;display:grid;gap:4px}
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:clamp(18px,3vw,34px)}
+.top b{font:500 18px "Space Grotesk",Inter,sans-serif}.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lead{margin:14px auto 22px;font-size:18px;max-width:1240px}
+#map{position:relative;height:clamp(340px,38vw,430px)}
+#map button{position:absolute;border:2px solid var(--bg);border-radius:10px;padding:10px 12px;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:start;font-weight:500;line-height:1.2}
+#map .fig{display:block;font-size:clamp(16px,2.2vw,28px);margin-top:2px}#map .xs{padding:6px 7px;font-size:13px}#map .xs .fig,#map .xxs *{display:none}
+.v-cut{background:var(--pink);color:#06222e}.v-check{background:var(--check);color:var(--checkink)}.v-rest{background:var(--card);color:var(--ink)}.v-keep{background:var(--keep);color:var(--keepink)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px!important;font-size:14px}.key span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;background:var(--c);vertical-align:-1px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 20px;margin-bottom:16px}
+.rows{display:grid;gap:10px}
+.row{background:var(--card);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 20px;scroll-margin-top:16px}
+.row .fig{font-size:24px;text-align:end;white-space:nowrap}.row .per{display:block;font:400 13px Inter,sans-serif;letter-spacing:0;color:var(--soft)}
+.row>.full{grid-column:1/-1}.row .acts{margin-top:6px}.why{max-width:68ch}
+.tag{display:inline-block;font:600 13px/1 Inter,sans-serif;letter-spacing:0;padding:4px 8px;border-radius:99px;background:var(--pink);color:#06222e;margin-inline-start:6px;vertical-align:2px}
+.warn{color:var(--pinktext);font-weight:600}
+details summary{cursor:pointer;min-height:32px;font-size:14px;font-weight:500;padding-top:6px}details ul,details ol{margin:4px 0 8px;padding-inline-start:20px;font-size:14px}a{color:inherit}
+.step{background:var(--bg);border-radius:8px;padding:14px 16px}
+.lap{background:var(--card);border-radius:12px;padding:20px}.lap .picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin-top:14px}
+.pick{border-radius:10px;padding:14px;display:grid;gap:2px;align-content:start}.pick .fig{font-size:22px}
+.dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.dates div{border-top:3px solid var(--c);padding-top:8px}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) 170px 150px;gap:8px;margin-bottom:12px!important}
+.item{display:grid;grid-template-columns:14px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.item i{width:14px;height:14px;border-radius:4px}
+.item .amt{text-align:end;font-weight:600;white-space:nowrap}
+dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);padding:22px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto}dialog::backdrop{background:#06222eaa}
+form .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}form .wide{grid-column:1/-1}
+.cand{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;font-size:15px;font-weight:400;border-top:1px solid var(--line);padding:8px 0}.cand input{min-height:22px;width:22px}
+#toast{position:fixed;left:50%;bottom:20px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 8px 8px 16px;display:flex;gap:8px;align-items:center;max-width:calc(100vw - 24px);z-index:5}#toast button{border-color:var(--bg);color:var(--bg);min-height:36px}
+[hidden]{display:none!important}
+@media(max-width:600px){.tools{grid-template-columns:1fr 1fr}.tools input{grid-column:1/-1}.row{padding:14px}.row .acts .btn,.row .acts button:not(.plain){flex:1}.item{gap:10px}.item button{padding-inline:2px}.dates{grid-template-columns:1fr 1fr;gap:14px 10px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="top"><b>Subscription cutter</b><div class="acts"><span class="soft small" id="scanned" role="status"></span><button class="solid" id="scan">Check my inbox</button></div></div>
+  <h1 id="finding">Loading your subscriptions</h1>
+  <p class="lead" id="lead"></p>
+  <p id="note" class="step" style="background:var(--card);margin-bottom:22px;font-weight:500" hidden></p>
+  <div id="map" aria-label="Subscriptions sized by monthly cost"></div>
+  <div class="key" id="key"><span style="--c:var(--pink)">Cancel</span><span style="--c:var(--check)">Your call</span><span style="--c:var(--keep)">Keep</span><span id="nokey" class="soft" style="--c:transparent"></span></div>
+</header>
+<main>
+  <section class="band" id="doing-s" hidden><div class="head"><h2>Finish these cancellations</h2></div><div class="rows" id="doing"></div></section>
+  <section class="band" id="cut-s" hidden><div class="head"><h2>Cancel these</h2><button id="brief">Copy cancel list for Claude in Chrome</button></div><div class="rows" id="cut"></div></section>
+  <section class="band" id="laps-s" hidden><div class="head"><h2>Where you overlap</h2></div><div class="rows" id="laps"></div></section>
+  <section class="band" id="check-s" hidden><div class="head"><h2>Your call</h2><p class="soft small">Worth a look. I can't tell from email whether you use these.</p></div><div class="rows" id="check"></div></section>
+  <section class="band" id="unsure-s" hidden><div class="head"><h2>Are you still paying for these?</h2><p class="soft small">I saw signs of them, not proof. None are counted in your total.</p></div><div class="rows" id="unsure"></div></section>
+  <section class="band" id="next-s" hidden><div class="head"><h2>Next charges</h2></div><div class="dates" id="next"></div></section>
+  <section class="band" id="all-s"><div class="head"><h2>Everything</h2><div class="acts"><button id="add">Add one</button><button id="imp">Import card statement</button><input type="file" id="csv" accept=".csv,text/csv" hidden aria-label="Card statement CSV"></div></div>
+    <div class="tools"><input id="q" type="search" placeholder="Search name, card or category" aria-label="Search"><select id="show" aria-label="Show"><option value="on">Active</option><option value="maybe">Not sure</option><option value="off">Cancelled</option><option value="all">All</option></select><select id="sort" aria-label="Sort"><option value="cost">Highest cost</option><option value="next">Next charge</option><option value="name">Name</option></select></div>
+    <div id="all"></div>
+    <p class="soft small" style="margin-top:16px">Email only shows services that send receipts. A card statement CSV catches the silent ones; the file is read in this page and never uploaded.</p>
+  </section>
+</main>
+<dialog id="ed"><form id="form"><h2 id="edh">Edit</h2><div class="grid">
+  <label class="wide">Name<input id="f-name" required maxlength="80"></label>
+  <label>Price<input id="f-price" type="number" min="0" step="0.01" inputmode="decimal"></label>
+  <label>Billed<select id="f-cycle"><option>monthly</option><option>annual</option><option value="bimonthly">every 2 months</option><option>quarterly</option><option>weekly</option><option value="usage">usage (monthly average)</option></select></label>
+  <label>Next charge<input id="f-next" type="date"></label>
+  <label>Verdict<select id="f-verdict"><option value="keep">Keep</option><option value="check">Your call</option><option value="cut">Cancel</option></select></label>
+  <label>Category<input id="f-cat" maxlength="40"></label><label>Billed through<input id="f-via" maxlength="60"></label>
+  <label class="wide">Cancel page link<input id="f-url" type="url" placeholder="https://"></label></div>
+  <div class="acts"><button class="solid" type="submit">Save</button><button type="button" id="f-close">Close</button><button type="button" class="plain" id="f-del">Remove from list</button></div></form></dialog>
+<dialog id="impd"><h2>Repeating charges found</h2><p class="soft small" id="impnote" style="margin:8px 0"></p><div id="cands"></div><div class="acts" style="margin-top:16px"><button class="solid" id="impadd">Add ticked</button><button id="impclose">Close</button></div></dialog>
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>
