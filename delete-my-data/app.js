@@ -9,7 +9,7 @@ const FORMS = [
   ["PeopleSearchNow", "https://www.peoplesearchnow.com/", "https://www.peoplesearchnow.com/opt-out", 1],
   ["USA People Search", "https://www.usa-people-search.com/", "https://www.usa-people-search.com/removal", 1],
   ["SearchPeopleFree", "https://www.searchpeoplefree.com/", "https://www.searchpeoplefree.com/opt-out", 1],
-  ["That's Them", "https://thatsthem.com/", "https://thatsthem.com/optout", 1],
+  ["That's Them", "https://thatsthem.com/", "https://thatsthem.com/optout", 0, "The Spokeo email should cover this one, so wait for that reply first"],
   ["Radaris", "https://radaris.com/", "https://radaris.com/control-privacy"],
   ["SmartBackgroundChecks", "https://www.smartbackgroundchecks.com/", "https://www.smartbackgroundchecks.com/optout"],
   ["National Public Data", "https://nationalpublicdata.com/search", "https://nationalpublicdata.com/optout.html"],
@@ -87,7 +87,7 @@ const why = e => ({
   blocked_by_policy: "Sending is turned off for Gmail in your connector settings.",
 }[e?.code] || (NEVER_RAN.has(e?.code) ? "Gmail refused that. Try again in a few minutes." : "Lost touch with Gmail partway through."));
 
-async function send(queue, { chase = false, listing = "" } = {}) {
+async function send(queue, { chase = false, listing = "", again = false } = {}) {
   if (running || !queue.length) return;
   if (!mcp) { say("say", "Gmail isn't available here. Open this page in Claude with Gmail connected."); return; }
   running = true; stopped = false; draw();
@@ -101,7 +101,7 @@ async function send(queue, { chase = false, listing = "" } = {}) {
       // Fresh read, so a request made on another device is never sent twice.
       const now = (await db.doc("requests/" + b.id).get()).data();
       if (now) req.set(b.id, now); else req.delete(b.id);
-      if (chase ? !late(b) : !["new", "failed"].includes(st(b))) continue;
+      if (chase ? !late(b) : !(again ? ["new", "failed", "done"] : ["new", "failed"]).includes(st(b))) continue;
       const before = now ? { ...now } : null;
       say("say", `Asking ${b.names[0]}. ${ok + bad + 1} of ${queue.length}. Keep this page open.`);
       await write(b, { state: "sending", at: Date.now(), listing: listing || now?.listing || "" });
@@ -146,9 +146,9 @@ async function blast() {
   }
   send(queue);
 }
-async function one(b, listing = "") {
+async function one(b, listing = "", again = false) {
   const m = letter(b, listing);
-  if (await ask(`Ask ${b.names[0]} to delete you?`, "This goes from your Gmail.", `To: ${b.email}\nSubject: ${m.subject}\n\n${m.body}`, "Send")) send([b], { listing });
+  if (await ask(`Ask ${b.names[0]} to delete you?`, "This goes from your Gmail.", `To: ${b.email}\nSubject: ${m.subject}\n\n${m.body}`, "Send")) send([b], { listing, again });
 }
 async function chase() {
   const queue = brokers.filter(late).slice(0, Math.max(0, DAILY - sentToday()));
@@ -171,7 +171,7 @@ Reply with only a JSON array, at most 25 items, like:
 "shows" lists kinds of detail, never the details themselves. "sure" is "likely" if name and place both match, otherwise "maybe". If nothing is found reply [].`, { webSearch: true, cache: false });
     let n = 0;
     for (const g of Array.isArray(got) ? got.slice(0, 25) : []) {
-      const url = safeUrl(g?.url); if (!url || [...finds.values()].some(f => f.url === url)) continue;
+      const url = safeUrl(g?.url); if (!url || [...finds.values()].some(f => f.url === url && f.state !== "gone")) continue; // a page marked gone that turns up again is a new listing
       const id = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url)))].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join("");
       const doc = { url, site: String(g.site || hostOf(url)).slice(0, 60), shows: (Array.isArray(g.shows) ? g.shows : []).slice(0, 6).map(s => String(s).slice(0, 40)), sure: g.sure === "likely" ? "likely" : "maybe", state: "open", at: Date.now() };
       await db.doc("finds/" + id).set(doc); finds.set(id, doc); n++;
@@ -189,6 +189,7 @@ function drawFinds() {
   $("finds").replaceChildren(...open.map(([id, f]) => {
     const url = safeUrl(f.url), b = brokerFor(hostOf(url)), acts = el("span", { className: "row" });
     if (b && !b.form && ["new", "failed"].includes(st(b))) acts.append(el("button", { className: "go", textContent: "Delete", onclick: () => one(b, url) }));
+    else if (b && !b.form && st(b) === "done" && f.at > (req.get(b.id).at || 0)) acts.append(el("button", { className: "go", textContent: "Delete again", onclick: () => one(b, url, true) }));
     else if (b && st(b) !== "new") acts.append(el("span", { className: "st", textContent: LABEL[st(b)] }));
     else if (b) acts.append(link("Open opt-out form", b.optout));
     else {
@@ -283,10 +284,10 @@ function drawList() {
   $("more").hidden = all.length <= shown; $("more").textContent = `Show more (${all.length - Math.min(shown, all.length)} left)`;
 }
 function drawForms() {
-  $("formlist").replaceChildren(...FORMS.map(([name, look, form, mac]) => {
+  $("formlist").replaceChildren(...FORMS.map(([name, look, form, mac, tip]) => {
     const id = "form-" + name.toLowerCase().replace(/[^a-z]+/g, "-"), done = req.get(id)?.state === "done";
     const flip = () => (done ? db.doc("requests/" + id).delete().then(() => req.delete(id)) : db.doc("requests/" + id).set({ state: "done", at: 0 }).then(() => req.set(id, { state: "done", at: 0 }))).then(draw, () => say("say", "Couldn't save that. Try again."));
-    return el("li", {}, el("span", {}, el("b", { textContent: name }), mac ? el("small", { textContent: "RW HQ on your Mac also tries this one, so check there first" }) : ""),
+    return el("li", {}, el("span", {}, el("b", { textContent: name }), mac ? el("small", { textContent: "RW HQ on your Mac also tries this one, so check there first" }) : tip ? el("small", { textContent: tip }) : ""),
       el("span", { className: "row" }, done ? el("span", { className: "st", textContent: "Done" }) : link("Look me up", look), done || look === form ? "" : link("Open form", form), el("button", { textContent: done ? "Undo" : "Mark done", onclick: flip })));
   }));
 }
