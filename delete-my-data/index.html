@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Delete my data</title>
+<meta name="claude:search" content="A personal data removal tool, like DeleteMe or Incogni. It lists companies registered as data brokers, searches the web for pages showing your details, sends deletion requests from your own Gmail and tracks the replies. Red field of small tiles that turn black as each company is asked.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#151211);--ink:light-dark(#171211,#f6f0ee);--dim:light-dark(#655b58,#b3a7a3);--line:light-dark(#e2dad7,#3a3230);--soft:light-dark(#f6f1ef,#211c1a);--red:light-dark(#d62d13,#b92a13);--link:light-dark(#b32610,#ff9580)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(32px,6.4vw,52px);line-height:1.05;font-weight:800;letter-spacing:-.02em;text-wrap:balance;max-width:17em}
+h2{font-size:clamp(24px,3.6vw,32px);line-height:1.1;font-weight:800;letter-spacing:-.01em}
+a{color:var(--link)}
+.band{padding:clamp(28px,4vw,52px) max(5vw,16px)}
+.in{max-width:1080px;margin:auto}
+.hero{background:var(--red);color:#fff}
+.hero p{margin-top:12px;max-width:60ch}
+.hero a{color:#fff}
+button,.btn{font:600 16px/1.2 Archivo,system-ui,sans-serif;min-height:44px;padding:10px 18px;border-radius:6px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+button:disabled{opacity:.55;cursor:default}
+.go{background:#171211;border-color:#171211;color:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) section .go,:root:not([data-theme=light]) dialog .go{background:#f6f0ee;border-color:#f6f0ee;color:#171211}}
+:root[data-theme=dark] section .go,:root[data-theme=dark] dialog .go{background:#f6f0ee;border-color:#f6f0ee;color:#171211}
+.hero .go.big{font-size:20px;min-height:60px;padding:14px 28px;background:#171211;border-color:#171211;color:#fff}
+.hero .ghost{border-color:#fff;color:#fff}
+:focus-visible{outline:3px solid #2f7bff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(14px,1fr));gap:4px;margin-top:24px}
+.wall i{height:14px;border-radius:2px;background:#ffb9ab}
+.wall i.asked{background:#171211}.wall i.done{background:#fff}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:14px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;background:#ffb9ab;vertical-align:-1px}
+.key i.asked{background:#171211}.key i.done{background:#fff}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:24px;max-width:640px}
+label{display:grid;gap:5px;font-weight:600;font-size:15px}
+input,select{font:16px Archivo,system-ui,sans-serif;min-height:46px;width:100%;padding:8px 12px;border-radius:6px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+form button{grid-column:1/-1}
+@media(max-width:480px){form{grid-template-columns:minmax(0,1fr)}}
+.note{color:var(--dim);font-size:15px;margin-top:8px;max-width:66ch}
+.say{margin-top:14px;padding:12px 14px;border-radius:6px;background:var(--soft);max-width:66ch}
+.hero .say{background:#171211;color:#fff}
+ul{list-style:none;margin:18px 0 0;padding:0;border-top:1px solid var(--line)}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+li b{font-weight:600;overflow-wrap:anywhere}
+li small{display:block;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+li .row{justify-content:flex-end}
+li button,li .btn{padding:8px 14px;font-size:15px}
+@media(max-width:560px){li{grid-template-columns:minmax(0,1fr)}li .row{justify-content:flex-start}}
+.st{font-size:14px;font-weight:600}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:10px;margin-top:18px}
+@media(max-width:560px){.wall{grid-template-columns:repeat(auto-fill,minmax(8px,1fr));gap:3px}.wall i{height:9px}.tools{grid-template-columns:minmax(0,1fr)}}
+#finds small:first-of-type::first-letter{text-transform:uppercase}
+section+section{border-top:1px solid var(--line)}
+dialog{border:0;border-radius:10px;background:var(--bg);color:var(--ink);padding:24px;width:min(620px,calc(100vw - 32px));max-height:88vh;overflow:auto}
+dialog::backdrop{background:rgb(0 0 0/.6)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 Archivo,system-ui,sans-serif;background:var(--soft);padding:14px;border-radius:6px;margin:14px 0}
+footer{color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<header class="hero band"><div class="in">
+  <h1 id="title">Get your personal data deleted</h1>
+  <p id="lead">Loading your saved progress.</p>
+
+  <form id="who" hidden>
+    <label for="name">Full name<input id="name" autocomplete="name" required maxlength="80"></label>
+    <label for="email">Your Gmail address<input id="email" type="email" autocomplete="email" required maxlength="120"></label>
+    <label for="city">City<input id="city" autocomplete="address-level2" required maxlength="60"></label>
+    <label for="state">State<select id="state" required autocomplete="address-level1"></select></label>
+    <button class="go big" id="save">Save and continue</button>
+  </form>
+
+  <div id="main" hidden>
+    <div class="row" style="margin-top:22px">
+      <button class="go big" id="blast"></button>
+      <button class="ghost" id="stop" hidden>Stop</button>
+      <button class="ghost" id="edit">Edit my details</button>
+    </div>
+    <p class="say" id="say" role="status" hidden></p>
+  </div>
+  <div class="wall" id="wall" role="img" aria-label="One tile per company"></div>
+  <div class="key"><span><i></i>Not asked yet</span><span><i class="asked"></i>Asked to delete</span><span><i class="done"></i>Done</span></div>
+</div></header>
+
+<main id="rest" hidden>
+<section class="band" id="web"><div class="in">
+  <h2>Pages showing your details</h2>
+  <p class="note">Claude searches the web for your name, city and state. Those three details go to a search engine; your email doesn't.</p>
+  <div class="row" style="margin-top:16px"><button class="go" id="scan">Find me on the web</button></div>
+  <p class="say" id="scansay" role="status" hidden></p>
+  <ul id="finds" hidden></ul>
+  <p class="note" id="look"></p>
+</div></section>
+
+<section class="band" id="inbox"><div class="in">
+  <h2>Replies</h2>
+  <p class="note">Checks your Gmail for answers. Some companies want you to click a link before they delete anything, and those come first.</p>
+  <div class="row" style="margin-top:16px"><button class="go" id="check">Check replies</button><button id="chase" hidden></button></div>
+  <p class="say" id="checksay" role="status" hidden></p>
+  <ul id="replies" hidden></ul>
+</div></section>
+
+<section class="band" id="forms"><div class="in">
+  <h2>Sites that only take a form</h2>
+  <p class="note">These don't have a listed email address, or only accept a web form. Look yourself up first, and only fill in the form if you're there.</p>
+  <ul id="formlist"></ul>
+</div></section>
+
+<section class="band" id="all"><div class="in">
+  <h2>Every company</h2>
+  <p class="note">All registered as data brokers in California, where the law makes them say what they do. Being listed means they trade in personal data, not that they definitely have yours.</p>
+  <div class="tools"><input id="q" type="search" placeholder="Search by company or site" aria-label="Search companies">
+  <select id="f" aria-label="Show"><option value="all">All companies</option><option value="people">People-search sites</option><option value="new">Not asked yet</option><option value="wait">Waiting for an answer</option><option value="need">Needs you</option><option value="done">Done</option></select></div>
+  <ul id="list"></ul>
+  <div class="row" style="margin-top:16px"><button id="more">Show more</button></div>
+</div></section>
+
+<section class="band" id="extra"><div class="in">
+  <h2>Three things that stop it coming back</h2>
+  <ul id="extras"></ul>
+</div></section>
+<footer class="band"><div class="in">Company details come from the California data broker registry, snapshot of September 1, 2026. Form links draw on Yael Grauer's Big Ass Data Broker Opt-Out List (CC BY-NC-SA). Your details and progress are saved with this page, which only you can open unless you share it.</div></footer>
+</main>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <h2 id="dt"></h2><p class="note" id="dn"></p><pre id="dp"></pre>
+  <div class="row"><button class="go" id="dy"></button><button id="dx">Cancel</button></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
