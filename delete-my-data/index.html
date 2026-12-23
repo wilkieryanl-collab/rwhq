@@ -67,6 +67,7 @@ footer{color:var(--dim);font-size:14px}
 <header class="hero band"><div class="in">
   <h1 id="title">Get your personal data deleted</h1>
   <p id="lead">Loading your saved progress.</p>
+  <p id="fresh" style="font-size:14px" hidden></p>
 
   <form id="who" hidden>
     <label for="name">Full name<input id="name" autocomplete="name" required maxlength="80"></label>
@@ -100,7 +101,7 @@ footer{color:var(--dim);font-size:14px}
 
 <section class="band" id="inbox"><div class="in">
   <h2>Replies</h2>
-  <p class="note">Checks your Gmail for answers. Some companies want you to click a link before they delete anything, and those come first.</p>
+  <p class="note">Checks your Gmail for answers when you open this page, at most every 15 minutes, or when you tap the button. Some companies want you to click a link before they delete anything, and those come first.</p>
   <div class="row" style="margin-top:16px"><button class="go" id="check">Check replies</button><button id="chase" hidden></button></div>
   <p class="say" id="checksay" role="status" hidden></p>
   <ul id="replies" hidden></ul>

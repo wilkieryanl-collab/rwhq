@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id);
-const DAILY = 100, GAP = 2500, CHASE_DAYS = 45, DAY = 864e5, PAGE = 30;
+const AUTO = 15 * 6e4, DAILY = 100, GAP = 2500, CHASE_DAYS = 45, DAY = 864e5, PAGE = 30;
 const STATES = "Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,District of Columbia,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming".split(",");
 // General consumer privacy laws in force, December 2026.
 const LAW = new Set("California,Virginia,Colorado,Connecticut,Utah,Texas,Oregon,Montana,Iowa,Delaware,New Hampshire,Nebraska,New Jersey,Tennessee,Minnesota,Maryland,Indiana,Kentucky,Rhode Island".split(","));
@@ -25,6 +25,7 @@ const EXTRAS = [
 ];
 
 let db, mcp, sample, brokers = [], me = null, running = false, stopped = false, shown = PAGE, loaded = false;
+let synced = 0, checked = 0; try { checked = +localStorage.getItem("checked") || 0; } catch {}
 const req = new Map(), finds = new Map(), tab = (() => { // survives a reload, so the page doesn't lock itself out of its own sending lease
   const fresh = Math.random().toString(36).slice(2);
   try { const old = sessionStorage.getItem("tab"); if (old) return old; sessionStorage.setItem("tab", fresh); } catch {}
@@ -39,6 +40,8 @@ const under = (h, site) => h === site || h.endsWith("." + site);
 const say = (id, text) => { $(id).textContent = text || ""; $(id).hidden = !text; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const when = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const clock = t => new Date(t).toLocaleString(undefined, { ...(new Date(t).toDateString() === new Date().toDateString() ? {} : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" });
+const stamp = () => say("fresh", synced ? `Updated ${clock(synced)}.` + (checked ? ` Gmail checked ${clock(checked)}.` : "") : "");
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 const st = b => req.get(b.id)?.state || "new";
@@ -233,6 +236,7 @@ function formIn(b, from, t) {
   return urls.find(u => /removal|remove|opt-?_?out|suppress|dsar|web-?form|privacy-?re(quest|sponse)|data-subject|consumer-|rights|requests/i.test(new URL(u).pathname)) || "";
 }
 async function check() {
+  if ($("check").disabled) return;
   if (!mcp) { say("checksay", "Gmail isn't available here. Open this page in Claude with Gmail connected."); return; }
   $("check").disabled = true; say("checksay", "Reading replies in Gmail.");
   const RANK = { replied: 1, failed: 2, need: 3, done: 4 };
@@ -296,8 +300,9 @@ async function check() {
     }
     const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
     say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
+    checked = Date.now(); try { localStorage.setItem("checked", checked); } catch {}
   } catch (e) { say("checksay", why(e)); }
-  finally { $("check").disabled = false; draw(); }
+  finally { $("check").disabled = false; draw(); stamp(); }
 }
 // The sentence that decided it, which says more than "Thank you for contacting us".
 function noteFrom(t, state) {
@@ -382,17 +387,32 @@ addEventListener("claude:export", e => e.detail.setRows("#list", brokers.map(b =
   try { brokers = await (await fetch("brokers.json")).json(); } catch { $("lead").textContent = "Couldn't load the company list. Reload the page."; return; }
   draw();
   const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
-  use("mcp").then(x => { mcp = x; }); use("sample").then(x => { sample = x; });
+  use("sample").then(x => { sample = x; });
+  const gotMcp = use("mcp").then(x => { mcp = x; });
   db = await use("db");
   if (!db) { $("lead").textContent = "Open this page in Claude to use it. It needs your Claude account to save progress and send from your Gmail."; return; }
   const slow = setTimeout(() => { if (!loaded) $("lead").textContent = "Still trying to reach your saved progress."; }, 10000);
-  let gotMe = false, gotReq = false;
-  const ready = () => { if (gotMe && gotReq && !loaded) { loaded = true; clearTimeout(slow); edit(!(me?.name && me.city && me.state && me.email)); } };
-  const dead = () => { clearTimeout(slow); $("lead").textContent = "Lost the connection to your saved progress. Reload the page."; $("blast").disabled = true; };
-  // Only trust snapshots the store has confirmed, so nobody is asked twice from a stale copy.
-  db.doc("app/me").onSnapshot(s => { if (s.metadata.fromCache) return; me = s.exists ? { ...s.data() } : null; gotMe = true; ready(); if (loaded && $("who").hidden && me) draw(); }, dead);
+  let gotMe = false, gotReq = false, offs = [], lastOpen = 0;
+  // Each time the page is opened or brought back: newest saved progress, then new replies.
+  const autoCheck = async () => {
+    await gotMcp;
+    if (mcp && loaded && me && !running && !document.hidden && req.size && Date.now() - checked > AUTO) check();
+  };
+  const ready = () => { if (gotMe && gotReq && !loaded) { loaded = true; clearTimeout(slow); edit(!(me?.name && me.city && me.state && me.email)); autoCheck(); } };
+  const dead = () => { clearTimeout(slow); $("lead").textContent = "Lost the connection to your saved progress. Close this and open it again."; $("blast").disabled = true; };
   const fill = (map, s) => { map.clear(); for (const d of s.docs) map.set(d.id, d.data()); };
-  db.collection("requests").limit(1000).onSnapshot(s => { if (s.metadata.fromCache || running) return; fill(req, s); gotReq = true; ready(); if (loaded && me && $("who").hidden) draw(); }, dead);
-  db.collection("finds").limit(300).onSnapshot(s => { if (s.metadata.fromCache) return; fill(finds, s); if (loaded && me && $("who").hidden) drawFinds(); }, () => {});
+  // Only trust snapshots the store has confirmed, so nobody is asked twice from a stale copy.
+  const listen = () => {
+    for (const off of offs) if (typeof off === "function") off();
+    offs = [
+      db.doc("app/me").onSnapshot(s => { if (s.metadata.fromCache) return; me = s.exists ? { ...s.data() } : null; gotMe = true; ready(); if (loaded && $("who").hidden && me) draw(); }, dead),
+      db.collection("requests").limit(1000).onSnapshot(s => { if (s.metadata.fromCache || running) return; fill(req, s); gotReq = true; synced = Date.now(); ready(); stamp(); if (loaded && me && $("who").hidden) draw(); }, dead),
+      db.collection("finds").limit(300).onSnapshot(s => { if (s.metadata.fromCache) return; fill(finds, s); if (loaded && me && $("who").hidden) drawFinds(); }, () => {}),
+    ];
+  };
+  const back = () => { if (document.hidden || running || Date.now() - lastOpen < 2000) return; lastOpen = Date.now(); listen(); if (loaded) autoCheck(); };
+  document.addEventListener("visibilitychange", back);
+  addEventListener("pageshow", e => { if (e.persisted) back(); });
+  lastOpen = Date.now(); listen();
 })();
 }
