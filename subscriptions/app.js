@@ -360,12 +360,22 @@ function resume(d) {
   const slow = setTimeout(() => fail('Still reaching your saved list'), 10000);
   const [db, user] = await Promise.all([use('db'), use('user')]), id = await user?.id();
   if (!db || !id) { clearTimeout(slow); return fail('Open this in Claude, signed in, to see your list'); }
-  col = db.collection('data/users/' + id); let first = true;
-  col.onSnapshot(snap => {
-    if (snap.metadata.fromCache && snap.empty) return;
-    clearTimeout(slow); loaded = true; const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    subs = docs.filter(d => d.kind === 'sub'); groups = docs.filter(d => d.kind === 'group'); guides = docs.filter(d => d.kind === 'guide'); meta = docs.find(d => d.id === 'meta') || {}; render();
-    if (first) { first = false; hot?.ready ? hot.ready(resume) : resume(hot?.data); }
-  }, () => { clearTimeout(slow); fail('Your saved list could not be reached. Reopen the page to try again.'); });
+  col = db.collection('data/users/' + id); let first = true, off = null, late = 0;
+  const fresh = t => $('fresh').textContent = t;
+  // A phone can freeze the page in the background, so listen afresh every time it comes back into view.
+  const listen = () => {
+    off?.(); clearTimeout(late); fresh('Checking for changes');
+    late = setTimeout(() => loaded && fresh('Could not refresh. This is the last list I had.'), 10000);
+    off = col.onSnapshot(snap => {
+      if (snap.metadata.fromCache && snap.empty) return;
+      if (!snap.metadata.fromCache) { clearTimeout(late); fresh('Up to date as of ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); }
+      clearTimeout(slow); loaded = true; const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      subs = docs.filter(d => d.kind === 'sub'); groups = docs.filter(d => d.kind === 'group'); guides = docs.filter(d => d.kind === 'guide'); meta = docs.find(d => d.id === 'meta') || {}; render();
+      if (first) { first = false; hot?.ready ? hot.ready(resume) : resume(hot?.data); }
+    }, () => { clearTimeout(slow); clearTimeout(late); loaded ? fresh('Could not refresh. This is the last list I had.') : fail('Your saved list could not be reached. Reopen the page to try again.'); });
+  };
+  listen();
+  document.addEventListener('visibilitychange', () => document.hidden || listen());
+  addEventListener('pageshow', e => e.persisted && listen()); addEventListener('online', listen);
 })();
 }
