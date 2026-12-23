@@ -55,7 +55,7 @@ const vendor = s => VENDORS.find(v => v[0].test(s.via || '') && /play|apple|amaz
 const cancelLink = s => /^https:\/\//.test(s.cancelUrl || '') ? s.cancelUrl : vendor(s)?.[1] || 'https://www.google.com/search?q=' + encodeURIComponent('how to cancel ' + s.name + ' subscription');
 const cancelSteps = s => s.cancelSteps?.length ? s.cancelSteps : s.cancelUrl ? [] : vendor(s)?.[2] || ['No saved cancel page for this one, so this opens a search for it'];
 
-let subs = [], groups = [], meta = {}, col = null, mcp = null, sample = null, loaded = false, busy = false, editing = null, cands = [];
+let subs = [], groups = [], guides = [], meta = {}, col = null, mcp = null, sample = null, loaded = false, busy = false, editing = null, cands = [];
 const opened = new Set(), more = new Set();
 const monthly = s => (s.price ?? 0) * (PER[s.cycle] ?? 1);
 const live = s => s.status !== 'cancelled' && s.status !== 'ending' && s.status !== 'unsure'; // unsure: seen once, not proven current, never counted
@@ -133,8 +133,31 @@ const put = (id, l, f, cap = 1e3) => {
   $(id + '-s').hidden = !l.length; const all = more.has(id) || l.length <= cap + 1;
   $(id).innerHTML = (all ? l : l.slice(0, cap)).map(f).join('') + (all ? '' : `<button data-a="more" data-id="${id}">Show ${l.length - cap} more</button>`);
 };
+// One thing at a time: only the current step of the first open guide is shown.
+const openGuides = () => guides.filter(g => !g.doneAt && g.steps?.length).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+function drawGuide() {
+  const l = openGuides(), g = l[0], el = $('guide'); el.hidden = !g; if (!g) return;
+  const n = Math.min(g.at || 0, g.steps.length - 1), st = g.steps[n], last = n === g.steps.length - 1;
+  el.innerHTML = `<p class="soft small">Do this next: step ${n + 1} of ${g.steps.length}${l.length > 1 ? `, then ${l.length - 1} more to-do${l.length > 2 ? 's' : ''}` : ''}</p><h2 style="margin:4px 0 10px">${esc(g.title)}</h2>
+    <p style="max-width:62ch;font-size:18px">${esc(st.text)}</p>${st.note ? `<p class="soft small" style="max-width:68ch;margin-top:6px">${esc(st.note)}</p>` : ''}
+    <div class="acts" style="margin-top:16px">${/^https:\/\//.test(st.url || '') ? `<a class="btn go" target="_blank" rel="noopener" href="${esc(st.url)}">${esc(st.link || 'Open the page')}</a>` : ''}<button class="solid" data-g="next">${last ? 'Done, finish' : 'Done, next step'}</button>${n ? '<button data-g="back">Back</button>' : ''}${l.length > 1 ? '<button class="plain" data-g="later">Do this later</button>' : ''}</div>`;
+}
+async function saveGuide(g, data, msg) {
+  const old = Object.fromEntries(Object.keys(data).map(k => [k, g[k] ?? null]));
+  if (!col) return toast('Saving is not available in this view.');
+  Object.assign(g, data); drawGuide(); if (msg) toast(msg, () => saveGuide(guides.find(x => x.id === g.id) || g, old));
+  try { await col.doc(g.id).update(data); } catch { toast('That change did not save. Try again in a moment.'); }
+}
+$('guide').addEventListener('click', e => {
+  const a = e.target.closest('[data-g]')?.dataset.g, g = openGuides()[0]; if (!a || !g) return;
+  const n = Math.min(g.at || 0, g.steps.length - 1);
+  if (a === 'back') saveGuide(g, { at: n - 1 });
+  if (a === 'later') saveGuide(g, { order: Math.max(...openGuides().map(x => x.order ?? 99)) + 1 }, `${g.title}: moved to the end.`);
+  if (a === 'next') n < g.steps.length - 1 ? saveGuide(g, { at: n + 1 }) : saveGuide(g, { doneAt: iso() }, `${g.title}: finished.`);
+});
 function render() {
   if (!loaded) return;
+  drawGuide();
   const on = subs.filter(live), by = (a, b) => monthly(b) - monthly(a);
   const going = on.filter(s => s.status === 'cancelling'), idle = on.filter(s => s.status !== 'cancelling');
   const paid = on.filter(s => s.price !== 0).length;
@@ -341,7 +364,7 @@ function resume(d) {
   col.onSnapshot(snap => {
     if (snap.metadata.fromCache && snap.empty) return;
     clearTimeout(slow); loaded = true; const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    subs = docs.filter(d => d.kind === 'sub'); groups = docs.filter(d => d.kind === 'group'); meta = docs.find(d => d.id === 'meta') || {}; render();
+    subs = docs.filter(d => d.kind === 'sub'); groups = docs.filter(d => d.kind === 'group'); guides = docs.filter(d => d.kind === 'guide'); meta = docs.find(d => d.id === 'meta') || {}; render();
     if (first) { first = false; hot?.ready ? hot.ready(resume) : resume(hot?.data); }
   }, () => { clearTimeout(slow); fail('Your saved list could not be reached. Reopen the page to try again.'); });
 })();
