@@ -344,6 +344,21 @@ $('csv').onchange = async e => {
 $('impclose').onclick = () => $('impd').close();
 $('impadd').onclick = async () => { const l = cands.filter((_, i) => $('c-' + i).checked); $('impd').close(); for (const { n, ...c } of l) await create({ ...c, added: 'statement', isNew: true, why: 'Found on your card statement, with no receipt in your inbox.' }); if (l.length) toast(`Added ${l.length} from your statement.`); };
 
+/* ---------- data from the owner's own computer, same shape as the Claude database ---------- */
+function homeStore() {
+  let send = null;
+  const call = async (path, method = 'GET', body) => {
+    const r = await fetch('data' + path, { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    if (!r.ok) throw new Error('HTTP ' + r.status); return method === 'GET' ? r.json() : null;
+  };
+  const pull = async (ok, bad) => { try { const j = await call(''); ok({ empty: !j.docs.length, metadata: { fromCache: false }, docs: j.docs.map(({ id, data }) => ({ id, data: () => data })) }); } catch (e) { bad(e); } };
+  const write = (id, method, body) => call('/' + encodeURIComponent(id), method, body).then(() => { send?.(); });
+  return {
+    onSnapshot(ok, bad) { let on = true; const go = send = () => pull(x => on && ok(x), e => on && bad(e)); go(); return () => { on = false; if (send === go) send = null; }; },
+    doc: id => ({ update: d => write(id, 'PATCH', d), set: d => write(id, 'PUT', d), delete: () => write(id, 'DELETE') })
+  };
+}
+
 /* ---------- start ---------- */
 const mapRO = new ResizeObserver(() => loaded && drawMap()); mapRO.observe($('map').parentElement);
 addEventListener('claude:export', e => e.detail.setRows?.('#all', subs.map(s => ({ Name: s.name, Plan: s.plan || '', Price: s.price ?? 'unknown', Billed: s.cycle, Status: s.status, Verdict: verdict(s), 'Next charge': nextOf(s) || '', Why: s.why || '', Cancel: cancelLink(s) }))));
@@ -354,13 +369,14 @@ function resume(d) {
   if (d.editing != null && d.form) { edit(subs.find(s => s.id === d.editing)); editing = d.editing; for (const k in d.form) $('f-' + k).value = d.form[k]; }
 }
 (async () => {
-  const use = n => window.claude?.use ? claude.use(n).catch(() => null) : null;
+  const home = !window.claude?.use; if (home) $('scan').hidden = true; // served from the owner's own computer: no Gmail connector there
+  const use = n => home ? null : claude.use(n).catch(() => null);
   const fail = t => { if (!loaded) { $('finding').textContent = t; $('map').hidden = $('key').hidden = true; } };
   use('mcp')?.then(x => mcp = x); use('sample')?.then(x => sample = x);
   const slow = setTimeout(() => fail('Still reaching your saved list'), 10000);
   const [db, user] = await Promise.all([use('db'), use('user')]), id = await user?.id();
-  if (!db || !id) { clearTimeout(slow); return fail('Open this in Claude, signed in, to see your list'); }
-  col = db.collection('data/users/' + id); let first = true, off = null, late = 0;
+  if (!home && (!db || !id)) { clearTimeout(slow); return fail('Open this in Claude, signed in, to see your list'); }
+  col = home ? homeStore() : db.collection('data/users/' + id); let first = true, off = null, late = 0;
   const fresh = t => $('fresh').textContent = t;
   // A phone can freeze the page in the background, so listen afresh every time it comes back into view.
   const listen = () => {

@@ -1,0 +1,14 @@
+{
+  "name": "Subscription cutter",
+  "short_name": "Subs cutter",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dff1f7",
+  "theme_color": "#dff1f7",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon.png", "sizes": "1024x1024", "type": "image/png" }
+  ]
+}
