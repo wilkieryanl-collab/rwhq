@@ -16,6 +16,9 @@ FLAGS = [(11,"collects data on minors"),(13,"holds government ID numbers"),(18,"
          (20,"reproductive health data"),(21,"sold or shared with a foreign actor"),(22,"sold or shared with the federal government"),
          (24,"sold or shared with police"),(25,"sold or shared with AI developers")]
 
+# Addresses that answered "wrong inbox, write to this one instead" (December 2026). The id still comes from the registry's address.
+MOVED = {"legal@whitepages.com": "privacyrequest@whitepages.com", "jgreer@semcasting.com": "privacychoice@semcasting.com"}
+
 def urls(s):
     out = []
     for u in re.split(r"[;,\s]+", s or ""):
@@ -47,6 +50,8 @@ for r in rows:
     b["done"] += num(r[47]) + num(r[48])
     b["people"] |= bool(PEOPLE.search(" ".join([r[0], r[1], r[2]])))
     b["form"] |= bool(NOT_FOR_US.search(email.split("@")[0]))
+for old, new in MOVED.items():
+    if old in by: by[old].update(email=new, moved=True)
 out = sorted(by.values(), key=lambda b: (not b["people"], -len(b["flags"]), -b["done"], b["names"][0].lower()))
 pathlib.Path(__file__).with_name("brokers.json").write_text("[\n" + ",\n".join(json.dumps(b, ensure_ascii=False) for b in out) + "\n]\n")
 print(len(rows), "brokers,", len(out), "addresses,", sum(b["people"] for b in out), "people-search,", sum(b["form"] for b in out), "form only")

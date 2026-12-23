@@ -101,7 +101,7 @@ async function send(queue, { chase = false, listing = "", again = false } = {}) 
       // Fresh read, so a request made on another device is never sent twice.
       const now = (await db.doc("requests/" + b.id).get()).data();
       if (now) req.set(b.id, now); else req.delete(b.id);
-      if (chase ? !late(b) : !(again ? ["new", "failed", "done"] : ["new", "failed"]).includes(st(b))) continue;
+      if (chase ? !late(b) : !(again ? ["new", "failed", "need", "done"] : ["new", "failed"]).includes(st(b))) continue;
       const before = now ? { ...now } : null;
       say("say", `Asking ${b.names[0]}. ${ok + bad + 1} of ${queue.length}. Keep this page open.`);
       await write(b, { state: "sending", at: Date.now(), listing: listing || now?.listing || "" });
@@ -109,7 +109,7 @@ async function send(queue, { chase = false, listing = "", again = false } = {}) 
       try {
         const r = await mcp.callTool("Gmail", "send_message", { to: [b.email], subject: m.subject, body: m.body, ...(chase && before?.thread ? { replyThreadId: before.thread } : {}) });
         let p = r?.payload; if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {}; } }
-        await write(b, { state: "sent", at: Date.now(), thread: p?.threadId || before?.thread || "", asks: (before?.asks || 0) + 1, note: "" });
+        await write(b, { state: "sent", at: Date.now(), thread: p?.threadId || before?.thread || "", asks: (before?.asks || 0) + 1, note: "", form: "", bounced: false });
         ok++; streak = [];
       } catch (e) {
         if (NEVER_RAN.has(e?.code)) {
@@ -209,22 +209,41 @@ const gmail = async (query, pageToken) => text(await mcp.callTool("Gmail", "sear
 const addr = s => { const m = String(typeof s === "object" && s ? s.email || s.address || "" : s || "").toLowerCase().match(/[^\s<>"]+@[^\s<>"]+/); return m ? m[0] : ""; };
 const plain = s => new DOMParser().parseFromString(String(s || ""), "text/html").body.textContent; // Gmail encodes snippets
 const same = (a, b) => { const k = x => { const [u, h] = x.toLowerCase().split("@"); return (h === "gmail.com" ? u.replace(/\./g, "") : u) + "@" + h; }; return k(a) === k(b); };
+const DAEMON = /mailer-daemon|postmaster/;
+const PORTALS = ["onetrust.com"]; // form hosts many companies use
+const HELPDESK = /\.(zendesk\.com|atlassian\.net|freshdesk\.com)$/;
+// Just the company's own words: no markup, and nothing quoted from the request it answers.
+const own = s => { const t = String(s || "").replace(/<(style|title|script)\b[\s\S]*?<\/\1>/gi, " ").replace(/<\/(p|div|td)>|<br\s*\/?>/gi, "\n\n").replace(/<\/?[a-z][a-z0-9]*(\s[^<>]*)?\/?>|<mailto:[^>]*>/gi, " "), i = t.search(/>?\s*Please delete all the personal\s+information you hold/i); return (i < 0 ? t : t.slice(0, i)).replace(/\n\s*\n/g, "\u2029").replace(/[^\S\u2029]+/g, " ").trim(); };
+const sentences = t => t.replace(/<?https?:\/\/[^\s<>]+>?/g, " (link) ").split(/(?<=[.!?])\s+|\u2029/).map(x => x.trim()).filter(Boolean);
+const BLOCKED = /\b(not|cannot|can't|don't|unable to|no longer)\b.{0,50}\b(process|processed|accept|accepted|monitored|handle|handled|exercise|made through)\b/i;
+const TODO = /\b(submit|submitted|resubmit|complete|fill|use|using|visit|follow)\b.{0,140}(\bforms?\b|webform|portal|link below|opt.?out|self-service|instructions|\(link\))|requests? (must|can|should|may) be (submitted|made)|please (\w+ )?(forward|resubmit|verify|confirm)|respond to this email with|click (here|the (link|button))/i;
+const NOT_YET = /\bif (we|further|additional|it|your)\b|\bwe (may|might)\b|no further action|for more information|to learn more|privacy policy at/i;
+const GONE = /\b(has|have) been (successfully |permanently )?(deleted|removed|suppressed|erased|redacted|opted out)|\b(we|was|were) (deleted|removed|erased)\b|\b(no|not any) (matching )?(records?|data|information|profile)( \w+){0,3} (found|matching|about you|on you)|(unable to|did not|didn't|could not|couldn't) (locate|find)/i;
 function judge(from, t) {
-  if (/mailer-daemon|postmaster/.test(from)) return "failed";
-  if (/verif(y|ication)|confirm (your|this|that)|click (here|the|on)|additional information|more information|complete the|fill (in|out)|web ?form|identity/i.test(t)) return "need";
-  if (/(has|have) been (deleted|removed|suppressed|erased|opted out)|(no|not|any) (matching )?(record|data|information)s? (was |were )?(found|matching|about|on you)|unable to (locate|find)|(did not|didn't|could not|couldn't) (find|locate)/i.test(t)) return "done";
+  if (DAEMON.test(from)) return "failed";
+  const all = sentences(t);
+  if (all.some(x => BLOCKED.test(x) || (TODO.test(x) && !NOT_YET.test(x)))) return "need";
+  if (all.some(x => GONE.test(x) && !/\b(if|once|when|whether|after|until|may|confirm that)\b/i.test(x))) return "done";
   return "replied";
+}
+// The form a reply points to, but only on the company's own site or a known form host.
+function formIn(b, from, t) {
+  const homes = [...b.sites, b.email.split("@")[1], from.split("@")[1], ...PORTALS].filter(h => h && !HELPDESK.test("." + h) && !/^(gmail|outlook|yahoo)\./.test(h));
+  const urls = (String(t).match(/https:\/\/[^\s<>"')\]]+/g) || []).map(u => safeUrl(u.replace(/[.,;]+$/, ""))).filter(u => u && homes.some(h => under(hostOf(u), h)));
+  return urls.find(u => /removal|remove|opt-?_?out|suppress|dsar|web-?form|privacy-?re(quest|sponse)|data-subject|consumer-|rights|requests/i.test(new URL(u).pathname)) || "";
 }
 async function check() {
   if (!mcp) { say("checksay", "Gmail isn't available here. Open this page in Claude with Gmail connected."); return; }
   $("check").disabled = true; say("checksay", "Reading replies in Gmail.");
-  let n = 0;
-  const take = async (b, msg, t) => {
-    const from = addr(msg.sender), when = Date.parse(msg.date) || 0, r = req.get(b.id);
-    if (!r || r.state === "done" || !from || msg.labelIds?.includes("SENT") || same(from, me.email) || (r.seen || 0) >= when) return;
-    const snip = plain(msg.snippet), words = `${(msg.subject || "").replace(/^.*my personal data \(.*$/, "")} ${snip}`;
-    await write(b, { state: judge(from, words), note: (snip || msg.subject || "").slice(0, 220), mail: safeUrl(t.viewUrl || msg.viewUrl), seen: when });
-    n++;
+  const RANK = { replied: 1, failed: 2, need: 3, done: 4 };
+  const threads = new Map(), best = new Map();
+  const collect = async (query, pages) => {
+    let token;
+    for (let i = 0; i < pages; i++) {
+      const p = await gmail(query, token);
+      for (const t of p.threads || []) threads.set(t.id, t);
+      token = p.nextPageToken; if (!token) break;
+    }
   };
   try {
     const asked = brokers.filter(b => req.has(b.id) && st(b) !== "new");
@@ -234,29 +253,56 @@ async function check() {
       const hit = (await gmail(`in:sent to:${b.email} subject:"my personal data"`)).threads?.[0];
       if (hit) await write(b, { state: "sent", thread: hit.id }); else { await db.doc("requests/" + b.id).delete(); req.delete(b.id); }
     }
-    const byThread = new Map(asked.filter(b => req.get(b.id)?.thread).map(b => [req.get(b.id).thread, b]));
-    let token;
-    for (let i = 0; i < 40; i++) {
-      const p = await gmail('subject:"my personal data" newer_than:1y', token);
-      for (const t of p.threads || []) { const b = byThread.get(t.id), m = t.messages?.at(-1); if (b && m) await take(b, m, t); }
-      token = p.nextPageToken; if (!token) break;
+    const open = asked.filter(b => req.has(b.id) && st(b) !== "done"), mailHost = b => b.email.split("@")[1];
+    const byThread = new Map(open.filter(b => req.get(b.id).thread).map(b => [req.get(b.id).thread, b]));
+    const since = new Date(Math.min(...open.map(b => req.get(b.id).at || Date.now())) - DAY), d = `${since.getFullYear()}/${since.getMonth() + 1}/${since.getDate()}`;
+    // Replies come back in the same thread, in a new one, from a help desk, or as a bounce.
+    await collect(`subject:"my personal data" after:${d}`, 40);
+    await collect(`from:(mailer-daemon OR postmaster) after:${d}`, 4);
+    const about = '{privacy delete deletion "your request" "personal information" "opt out"}';
+    await collect(`from:(zendesk.com OR atlassian.net OR freshdesk.com) after:${d} ${about}`, 4);
+    const hosted = open.filter(b => !/^(gmail|outlook|yahoo)\./.test(mailHost(b)));
+    for (let i = 0; i < hosted.length; i += 20) {
+      say("checksay", `Looking for replies in Gmail. ${Math.min(i + 20, hosted.length)} of ${hosted.length} companies.`);
+      const hosts = [...new Set(hosted.slice(i, i + 20).flatMap(b => [mailHost(b), ...b.sites.slice(0, 2)]))];
+      await collect(`from:(${hosts.join(" OR ")}) after:${d} ${about} -category:promotions`, 2);
     }
-    // Ticket systems often answer in a new thread, so look by the company's own domain as well.
-    const since = new Date(Math.min(...asked.map(b => req.get(b.id)?.at || Date.now())) - DAY), d = `${since.getFullYear()}/${since.getMonth() + 1}/${since.getDate()}`;
-    const mailHost = b => b.email.split("@")[1], open = asked.filter(b => req.has(b.id) && st(b) !== "done" && !/^(gmail|outlook|yahoo)\./.test(mailHost(b)));
-    for (let i = 0; i < open.length; i += 20) {
-      say("checksay", `Reading replies in Gmail. ${Math.min(i + 20, open.length)} of ${open.length} companies.`);
-      const part = open.slice(i, i + 20), hosts = [...new Set(part.flatMap(b => [mailHost(b), ...b.sites.slice(0, 2)]))];
-      const p = await gmail(`from:(${hosts.join(" OR ")}) after:${d} {privacy delete deletion "your request" "personal information" "opt out"} -category:promotions`);
-      for (const t of p.threads || []) {
-        const m = t.messages?.at(-1); if (!m || byThread.has(t.id)) continue;
-        const h = addr(m.sender).split("@")[1] || "", b = part.find(b => under(h, mailHost(b)) || b.sites.some(s => under(h, s)));
-        if (b && Date.parse(m.date) >= (req.get(b.id)?.at || 0) - 6e4) await take(b, m, t);
+    const owner = (m, t) => {
+      const from = addr(m.sender), h = from.split("@")[1] || "", subject = plain(m.subject).toLowerCase();
+      return byThread.get(t.id) || open.find(b => subject.includes(`my personal data (${b.names[0].toLowerCase()})`))
+        || open.find(b => under(h, mailHost(b)) || b.sites.some(s => under(h, s)))
+        || (HELPDESK.test(h) ? open.find(b => b.sites.some(s => [s.split(".").at(-2), s.replace(/\W/g, "")].includes(h.split(".")[0].replace(/\W/g, "")))) : null);
+    };
+    const mine = m => m.labelIds?.includes("SENT") || same(addr(m.sender), me.email);
+    const fresh = (b, m) => { const r = req.get(b.id), t = Date.parse(m.date) || 0; return t > (r.seen || 0) && t >= (r.at || 0) - 6e4; };
+    const list = [...threads.values()].filter(t => { const m = t.messages?.at(-1); if (!m || !addr(m.sender) || mine(m)) return false; if (DAEMON.test(m.sender)) return true; const b = owner(m, t); return b && fresh(b, m); });
+    for (const [i, t] of list.entries()) {
+      say("checksay", `Reading reply ${i + 1} of ${list.length}.`);
+      // The preview stops before the part that matters, so read the whole message.
+      const full = text(await mcp.callTool("Gmail", "get_thread", { threadId: t.id }, { cache: false }));
+      for (const m of full.messages || []) {
+        const from = addr(m.sender); if (!from || mine(m)) continue;
+        const raw = String(m.plaintextBody || plain(m.snippet)), bounced = DAEMON.test(from);
+        const b = bounced ? byThread.get(t.id) || open.find(b => raw.toLowerCase().includes(b.email)) : owner(m, t);
+        if (!b || !fresh(b, m)) continue;
+        const words = own(raw), state = judge(from, words), at = Date.parse(m.date), old = best.get(b);
+        const hit = { state, at, bounced, note: bounced ? `${b.email} doesn't take email any more.` : noteFrom(words, state), mail: safeUrl(t.viewUrl || m.viewUrl), form: formIn(b, from, raw) };
+        if (!old || RANK[state] > RANK[old.state] || (state === old.state && at > old.at)) best.set(b, { ...hit, at: Math.max(at, old?.at || 0) }); else old.at = Math.max(at, old.at);
       }
     }
-    say("checksay", n ? `${plural(n, "new reply", "new replies")}.` : "No new replies. Companies often take up to 45 days.");
+    for (const [b, { at, ...hit }] of best) {
+      // "We got your email" must not hide an earlier "please use our form".
+      if (hit.state === "replied" && ["need", "failed"].includes(st(b))) await write(b, { seen: at }); else await write(b, { ...hit, seen: at });
+    }
+    const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
+    say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
   } catch (e) { say("checksay", why(e)); }
   finally { $("check").disabled = false; draw(); }
+}
+// The sentence that decided it, which says more than "Thank you for contacting us".
+function noteFrom(t, state) {
+  const all = sentences(t), hit = state === "need" ? all.find(x => BLOCKED.test(x)) || all.find(x => TODO.test(x) && !NOT_YET.test(x)) : state === "done" ? all.find(x => GONE.test(x)) : all.find(x => /will be (deleted|removed|redacted|suppressed)|within .{0,20}days/i.test(x));
+  return (hit || t.replace(/\u2029/g, " ")).replace(/\s*\(link\)\s*/g, " ").trim().slice(0, 220);
 }
 
 /* ---------- drawing ---------- */
@@ -265,8 +311,9 @@ function brokerRow(b, withNote) {
   const s = st(b), r = req.get(b.id), acts = el("span", { className: "row" });
   if (LABEL[s]) acts.append(el("span", { className: "st", textContent: LABEL[s] + (r?.at && s === "sent" ? " " + when(r.at) : "") }));
   if (r?.mail && ["need", "replied", "failed"].includes(s)) acts.append(link("Open email", r.mail));
-  if ((s === "new" || s === "failed") && !b.form) acts.append(el("button", { textContent: s === "failed" ? "Try again" : "Delete", disabled: running, onclick: () => one(b) }));
-  if (b.form && s === "new" || s === "failed" || s === "need") { const u = safeUrl(b.optout); if (u) acts.append(link("Open form", u)); }
+  if (b.moved && s === "need" && (r?.asks || 0) < 2) acts.append(el("button", { textContent: "Send to the right address", disabled: running, onclick: () => one(b, "", true) }));
+  if ((s === "new" || (s === "failed" && !r?.bounced)) && !b.form) acts.append(el("button", { textContent: s === "failed" ? "Try again" : "Delete", disabled: running, onclick: () => one(b) }));
+  if (b.form && s === "new" || s === "failed" || s === "need") { const u = safeUrl(r?.form) || safeUrl(b.optout); if (u) acts.append(link("Open form", u)); }
   if (["need", "replied", "sent"].includes(s) || (b.form && s === "new")) acts.append(el("button", { textContent: "Mark done", onclick: () => mark(b, "done") }));
   if (s === "done") acts.append(el("button", { textContent: "Undo", onclick: () => r?.asks ? mark(b, "sent") : db.doc("requests/" + b.id).delete().then(() => { req.delete(b.id); draw(); }) }));
   const facts = [b.flags.join(", "), b.done ? `Honored ${b.done.toLocaleString()} deletion requests in 2024` : ""].filter(Boolean).join(". ");
