@@ -33,6 +33,11 @@ button:disabled{opacity:.55;cursor:default}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) section .go,:root:not([data-theme=light]) dialog .go{background:#f6f0ee;border-color:#f6f0ee;color:#171211}}
 :root[data-theme=dark] section .go,:root[data-theme=dark] dialog .go{background:#f6f0ee;border-color:#f6f0ee;color:#171211}
 .hero .go.big{font-size:20px;min-height:60px;padding:14px 28px;background:#171211;border-color:#171211;color:#fff}
+.hero .see{font-size:20px;min-height:60px;padding:14px 28px;background:#fff;border-color:#fff;color:#171211}
+#needs h3{font-size:20px;margin-top:32px}
+li.need{grid-template-columns:minmax(0,1fr);gap:12px;padding:20px 0}
+li.need b{font-size:18px}li.need p{margin-top:6px;max-width:66ch;overflow-wrap:anywhere}li.need .row{justify-content:flex-start}
+textarea{font:16px/1.4 Archivo,system-ui,sans-serif;width:100%;min-height:88px;padding:10px 12px;border-radius:6px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
 .hero .ghost{border-color:#fff;color:#fff}
 :focus-visible{outline:3px solid #2f7bff;outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -85,6 +90,7 @@ footer{color:var(--dim);font-size:14px}
 
   <div id="main" hidden>
     <div class="row" style="margin-top:22px">
+      <button class="big see" id="see" hidden></button>
       <button class="go big" id="blast"></button>
       <button class="ghost" id="stop" hidden>Stop</button>
       <button class="ghost" id="edit">Edit my details</button>
@@ -96,6 +102,16 @@ footer{color:var(--dim);font-size:14px}
 </div></header>
 
 <main id="rest" hidden>
+<section class="band" id="needs" hidden><div class="in">
+  <h2 id="needh"></h2>
+  <p class="note">Hand it to Claude, do it yourself, or skip it. Claude does the filling in and only comes back for things that have to be you, like a captcha or an ID.</p>
+  <div class="row" style="margin-top:16px"><button class="go" id="handall" hidden></button></div>
+  <p class="say" id="needsay" role="status" hidden></p>
+  <ul id="needlist"></ul>
+  <h3 id="claudeh" hidden></h3>
+  <ul id="claudelist" hidden></ul>
+</div></section>
+
 <section class="band" id="web"><div class="in">
   <h2>Pages showing your details</h2>
   <p class="note">Claude searches the web for your name, city and state. Those three details go to a search engine; your email doesn't.</p>
@@ -107,7 +123,7 @@ footer{color:var(--dim);font-size:14px}
 
 <section class="band" id="inbox"><div class="in">
   <h2>Replies</h2>
-  <p class="note">Checks your Gmail for answers when you open this page, at most every 15 minutes, or when you tap the button. Some companies want you to click a link before they delete anything, and those come first.</p>
+  <p class="note">Checks your Gmail for answers when you open this page, at most every 15 minutes, or when you tap the button. Anything that needs you goes to the list at the top of this page.</p>
   <div class="row" style="margin-top:16px"><button class="go" id="check">Check replies</button><button id="chase" hidden></button></div>
   <p class="say" id="checksay" role="status" hidden></p>
   <ul id="replies" hidden></ul>
@@ -136,7 +152,9 @@ footer{color:var(--dim);font-size:14px}
 </main>
 
 <dialog id="dlg" aria-labelledby="dt">
-  <h2 id="dt"></h2><p class="note" id="dn"></p><pre id="dp"></pre>
+  <h2 id="dt"></h2><p class="note" id="dn"></p>
+  <label for="da" id="dtl" style="margin-top:14px" hidden><span></span><textarea id="da" maxlength="1000"></textarea></label>
+  <pre id="dp"></pre>
   <div class="row"><button class="go" id="dy"></button><button id="dx">Cancel</button></div>
 </dialog>
 <script src="app.js"></script>

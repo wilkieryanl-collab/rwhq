@@ -24,7 +24,7 @@ const EXTRAS = [
   ["Freeze your credit", "Stops anyone opening accounts with data that already leaked. Do Equifax, Experian and TransUnion.", "https://consumer.ftc.gov/articles/credit-freezes-and-fraud-alerts", "See how"],
 ];
 
-let db, mcp, sample, brokers = [], me = null, running = false, stopped = false, shown = PAGE, loaded = false;
+let db, mcp, sample, comments, brokers = [], me = null, running = false, stopped = false, shown = PAGE, loaded = false;
 let synced = 0, checked = 0; try { checked = +localStorage.getItem("checked") || 0; } catch {}
 const req = new Map(), finds = new Map(), tab = (() => { // survives a reload, so the page doesn't lock itself out of its own sending lease
   const fresh = Math.random().toString(36).slice(2);
@@ -45,9 +45,10 @@ const stamp = () => say("fresh", synced ? `Updated ${clock(synced)}.` + (checked
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 const st = b => req.get(b.id)?.state || "new";
-const LABEL = { new: "", sending: "Sending", sent: "Asked", unsure: "Not sure it sent", failed: "Email didn't go through", replied: "Replied", need: "Needs you", done: "Done" };
+const LABEL = { new: "", sending: "Sending", sent: "Asked", unsure: "Not sure it sent", failed: "Email didn't go through", replied: "Replied", need: "Needs you", done: "Done", skipped: "Skipped" };
 const isNew = b => !b.form && st(b) === "new";
-const inFlight = b => ["sent", "sending", "unsure", "replied", "need"].includes(st(b));
+const inFlight = b => ["sent", "sending", "unsure", "replied", "need", "skipped"].includes(st(b));
+const needy = b => ["need", "failed"].includes(st(b)), withClaude = b => needy(b) && !!req.get(b.id).help;
 const sentToday = () => [...req.values()].filter(r => r.at && Date.now() - r.at < DAY).length;
 const late = b => ["sent"].includes(st(b)) && Date.now() - (req.get(b.id).at || 0) > CHASE_DAYS * DAY;
 
@@ -112,7 +113,7 @@ async function send(queue, { chase = false, listing = "", again = false } = {}) 
       try {
         const r = await mcp.callTool("Gmail", "send_message", { to: [b.email], subject: m.subject, body: m.body, ...(chase && before?.thread ? { replyThreadId: before.thread } : {}) });
         let p = r?.payload; if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {}; } }
-        await write(b, { state: "sent", at: Date.now(), thread: p?.threadId || before?.thread || "", asks: (before?.asks || 0) + 1, note: "", form: "", bounced: false });
+        await write(b, { state: "sent", at: Date.now(), thread: p?.threadId || before?.thread || "", asks: (before?.asks || 0) + 1, note: "", form: "", bounced: false, ask: "", reply: null, own: false, help: 0 });
         ok++; streak = [];
       } catch (e) {
         if (NEVER_RAN.has(e?.code)) {
@@ -220,8 +221,8 @@ const own = s => { const t = String(s || "").replace(/<(style|title|script)\b[\s
 const sentences = t => t.replace(/<?https?:\/\/[^\s<>]+>?/g, " (link) ").split(/(?<=[.!?])\s+|\u2029/).map(x => x.trim()).filter(Boolean);
 const BLOCKED = /\b(not|cannot|can't|don't|unable to|no longer)\b.{0,50}\b(process|processed|accept|accepted|monitored|handle|handled|exercise|made through)\b/i;
 const TODO = /\b(submit|submitted|resubmit|complete|fill|use|using|visit|follow)\b.{0,140}(\bforms?\b|webform|portal|link below|opt.?out|self-service|instructions|\(link\))|requests? (must|can|should|may) be (submitted|made)|please (\w+ )?(forward|resubmit|verify|confirm)|respond to this email with|click (here|the (link|button))/i;
-const NOT_YET = /\bif (we|further|additional|it|your)\b|\bwe (may|might)\b|no further action|for more information|to learn more|privacy policy at/i;
-const GONE = /\b(has|have) been (successfully |permanently )?(deleted|removed|suppressed|erased|redacted|opted out)|\b(we|was|were) (deleted|removed|erased)\b|\b(no|not any) (matching )?(records?|data|information|profile)( \w+){0,3} (found|matching|about you|on you)|(unable to|did not|didn't|could not|couldn't) (locate|find)/i;
+const NOT_YET = /\bif (we|further|additional|it|your)\b|\bwe (may|might)\b|no further action|for more information|to learn more|privacy policy at|can be found in|future requests|help center|frequently asked|^.{0,20}if you have submitted/i;
+const GONE = /\b(have|has|was|were) (been )?(processed|completed|fulfilled) your (deletion|delete|removal|erasure)|\b(has|have) been (successfully |permanently )?(deleted|removed|suppressed|erased|redacted|opted out)|\b(we|was|were) (deleted|removed|erased)\b|\b(no|not any) (matching )?(records?|data|information|profile)( \w+){0,3} (found|matching|about you|on you)|(unable to|did not|didn't|could not|couldn't) (locate|find)/i;
 function judge(from, t) {
   if (DAEMON.test(from)) return "failed";
   const all = sentences(t);
@@ -257,7 +258,7 @@ async function check() {
       const hit = (await gmail(`in:sent to:${b.email} subject:"my personal data"`)).threads?.[0];
       if (hit) await write(b, { state: "sent", thread: hit.id }); else { await db.doc("requests/" + b.id).delete(); req.delete(b.id); }
     }
-    const open = asked.filter(b => req.has(b.id) && st(b) !== "done"), mailHost = b => b.email.split("@")[1];
+    const open = asked.filter(b => req.has(b.id) && !["done", "skipped"].includes(st(b))), mailHost = b => b.email.split("@")[1];
     const byThread = new Map(open.filter(b => req.get(b.id).thread).map(b => [req.get(b.id).thread, b]));
     const since = new Date(Math.min(...open.map(b => req.get(b.id).at || Date.now())) - DAY), d = `${since.getFullYear()}/${since.getMonth() + 1}/${since.getDate()}`;
     // Replies come back in the same thread, in a new one, from a help desk, or as a bounce.
@@ -296,7 +297,7 @@ async function check() {
     }
     for (const [b, { at, ...hit }] of best) {
       // "We got your email" must not hide an earlier "please use our form".
-      if (hit.state === "replied" && ["need", "failed"].includes(st(b))) await write(b, { seen: at }); else await write(b, { ...hit, seen: at });
+      if (hit.state === "replied" && ["need", "failed"].includes(st(b))) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, help: 0 });
     }
     const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
     say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
@@ -319,16 +320,83 @@ function brokerRow(b, withNote) {
   if (b.moved && s === "need" && (r?.asks || 0) < 2) acts.append(el("button", { textContent: "Send to the right address", disabled: running, onclick: () => one(b, "", true) }));
   if ((s === "new" || (s === "failed" && !r?.bounced)) && !b.form) acts.append(el("button", { textContent: s === "failed" ? "Try again" : "Delete", disabled: running, onclick: () => one(b) }));
   if (b.form && s === "new" || s === "failed" || s === "need") { const u = safeUrl(r?.form) || safeUrl(b.optout); if (u) acts.append(link("Open form", u)); }
+  if (s === "skipped") acts.append(el("button", { textContent: "Undo", onclick: () => mark(b, "need") }));
   if (["need", "replied", "sent"].includes(s) || (b.form && s === "new")) acts.append(el("button", { textContent: "Mark done", onclick: () => mark(b, "done") }));
   if (s === "done") acts.append(el("button", { textContent: "Undo", onclick: () => r?.asks ? mark(b, "sent") : db.doc("requests/" + b.id).delete().then(() => { req.delete(b.id); draw(); }) }));
   const facts = [b.flags.join(", "), b.done ? `Honored ${b.done.toLocaleString()} deletion requests in 2024` : ""].filter(Boolean).join(". ");
   return el("li", {}, el("span", {}, el("b", { textContent: b.names.join(", ") }), el("small", { textContent: b.sites.slice(0, 4).join(", ") }),
     el("small", { textContent: withNote ? r?.note || "" : facts && facts[0].toUpperCase() + facts.slice(1) })), acts);
 }
+// What a company wants, in plain words. Claude writes r.ask after reading the email; until then, work it out.
+function wants(b) {
+  const r = req.get(b.id);
+  if (r.ask) return r.ask;
+  if (r.bounced) return "The email address they list doesn't work, so this has to go through their website.";
+  if (st(b) === "failed") return "Gmail couldn't send this one.";
+  return (safeUrl(r.form) ? "They only take requests on their own form." : "They answered and want something more.") + (r.note ? ` They wrote: "${r.note}"` : "");
+}
+function needRow(b) {
+  const r = req.get(b.id), acts = el("div", { className: "row" }), mine = withClaude(b), form = safeUrl(r.form) || (r.mail && !r.bounced && !r.own ? "" : safeUrl(b.optout));
+  if (mine) acts.append(el("button", { textContent: "Take it back", onclick: () => write(b, { help: 0 }).then(() => { say("needsay", ""); draw(); }, oops) }));
+  else if (r.reply?.to) acts.append(el("button", { className: "go", textContent: "Answer them", onclick: () => answer(b) }));
+  else if (st(b) === "failed" && !r.bounced) acts.append(el("button", { className: "go", textContent: "Try again", disabled: running, onclick: () => one(b) }));
+  else if (!r.own) acts.append(el("button", { className: "go", textContent: "Let Claude do it", onclick: e => hand([b], e.currentTarget) }));
+  if (!mine) {
+    if (form) acts.append(link("Do it myself", form));
+    if (safeUrl(r.mail)) acts.append(link("Open email", r.mail));
+  }
+  acts.append(el("button", { textContent: "Done", onclick: () => mark(b, "done") }));
+  if (!mine) acts.append(el("button", { textContent: "Skip", onclick: () => mark(b, "skipped") }));
+  return el("li", { className: "need" }, el("div", {}, el("b", { textContent: b.names[0] }), el("small", { textContent: b.sites.slice(0, 2).join(", ") }), el("p", { textContent: wants(b) })), acts);
+}
+const oops = () => say("needsay", "Couldn't save that. Try again.");
+// Hands companies to the Claude chat that looks after this page, as a comment on it.
+async function hand(list, at) {
+  if (!list.length) return;
+  const names = list.map(b => b.names[0]).join(", ");
+  at.disabled = true; say("needsay", "Asking Claude.");
+  let sent = false, no = "";
+  try {
+    if (await comments?.canSendToClaude() === "available") {
+      await comments.sendToClaude({ anchor: await comments.anchorFor($("needs")), text: `Please take care of ${list.length === 1 ? "this company" : "these companies"} for me: ${names}. Do everything you can, and only come back to me for what has to be me.`.slice(0, 1200) });
+      sent = true;
+    }
+  } catch (e) { no = e?.code || ""; }
+  if (no === "consent_required") { at.disabled = false; say("needsay", "Nothing was sent. Tap the button again and choose Allow so this page can message Claude."); return; }
+  try { for (const b of list) await write(b, { help: Date.now() }); } catch { at.disabled = false; oops(); return; }
+  draw();
+  say("needsay", sent ? `Claude has ${list.length === 1 ? names : `all ${list.length}`}. It will only come back for things that have to be you, like a captcha or an ID.`
+    : `Saved to Claude's list, but I couldn't reach Claude from here. Open your Delete My Data chat and say "work my list".`);
+}
+// Answers a company's question in the same Gmail thread.
+async function answer(b) {
+  const r = req.get(b.id), q = r.reply, box = $("da");
+  const body = () => `Hello,\n\n${q.intro || "Here is what you asked for:"}\n${box.value.trim()}\n\nPlease go ahead with my deletion request.\n\nThank you,\n${me.name}`;
+  box.value = ""; $("dtl").firstChild.textContent = q.label; $("dtl").hidden = false;
+  const show = () => { $("dp").textContent = `To: ${q.to}\n\n${body()}`; $("dy").disabled = !box.value.trim(); };
+  box.oninput = show;
+  const wait = ask(`Answer ${b.names[0]}?`, "This goes from your Gmail, in the same conversation.", " ", "Send"); show();
+  const yes = await wait; $("dtl").hidden = true; $("dy").disabled = false; box.oninput = null;
+  if (!yes || !box.value.trim()) return;
+  if (!mcp) { say("needsay", "Gmail isn't available here. Open this page in Claude with Gmail connected."); return; }
+  say("needsay", "Sending.");
+  try { await mcp.callTool("Gmail", "send_message", { to: [q.to], subject: `Re: ${letter(b).subject}`, body: body(), replyThreadId: r.thread }); }
+  catch (e) { say("needsay", NEVER_RAN.has(e?.code) || e?.code === "tool_error" ? why(e) : "Lost touch with Gmail. Check your Sent mail before trying again."); return; }
+  try { await write(b, { state: "sent", at: Date.now(), ask: "", reply: null, own: false, help: 0, note: "You answered their question." }); say("needsay", `${b.names[0]} has your answer.`); } catch { oops(); }
+  draw();
+}
+function drawNeeds() {
+  const all = brokers.filter(needy), yours = all.filter(b => !withClaude(b)), theirs = all.filter(withClaude), easy = yours.filter(b => !req.get(b.id).reply && !req.get(b.id).own && !(st(b) === "failed" && !req.get(b.id).bounced));
+  $("needs").hidden = !all.length; $("needh").textContent = yours.length ? `${plural(yours.length, "company needs", "companies need")} you` : "Nothing needs you right now";
+  $("needlist").hidden = !yours.length; $("needlist").replaceChildren(...yours.map(needRow));
+  $("handall").hidden = easy.length < 2; $("handall").textContent = `Let Claude do ${easy.length === yours.length ? "all" : "the other"} ${easy.length}`; $("handall").disabled = false;
+  $("handall").onclick = e => hand(easy, e.currentTarget);
+  $("claudeh").hidden = $("claudelist").hidden = !theirs.length; $("claudeh").textContent = `Claude has ${theirs.length}`; $("claudelist").replaceChildren(...theirs.map(needRow));
+}
 function filtered() {
   const q = $("q").value.trim().toLowerCase(), f = $("f").value;
   return brokers.filter(b => (!q || (b.names.join(" ") + " " + b.sites.join(" ")).toLowerCase().includes(q)) &&
-    ({ all: true, people: b.people, new: st(b) === "new", wait: ["sent", "sending", "unsure", "replied"].includes(st(b)), need: ["need", "failed"].includes(st(b)), done: st(b) === "done" })[f]);
+    ({ all: true, people: b.people, new: st(b) === "new", wait: ["sent", "sending", "unsure", "replied"].includes(st(b)), need: needy(b), done: st(b) === "done" })[f]);
 }
 function drawList() {
   const all = filtered();
@@ -348,16 +416,16 @@ function draw() {
   $("wall").replaceChildren(...brokers.map(b => el("i", { className: st(b) === "done" ? "done" : inFlight(b) ? "asked" : "", title: b.names[0] })));
   if (!loaded || !me) return;
   const asked = brokers.filter(b => inFlight(b) || st(b) === "done").length, left = brokers.filter(isNew).length, room = Math.max(0, DAILY - sentToday()), n = Math.min(left, room);
-  const need = brokers.filter(b => ["need", "failed"].includes(st(b))), rep = brokers.filter(b => st(b) === "replied"), old = brokers.filter(late).length;
+  const need = brokers.filter(b => needy(b) && !withClaude(b)), rep = brokers.filter(b => st(b) === "replied"), old = brokers.filter(late).length;
   $("title").textContent = asked ? `${asked} of ${brokers.length} asked to delete you` : `${brokers.length} places trade in people's data. Get out of them.`;
-  $("lead").textContent = asked ? [need.length ? `${plural(need.length, "company needs", "companies need")} something from you.` : "", `${brokers.filter(b => st(b) === "done").length} done.`].filter(Boolean).join(" ")
+  $("lead").textContent = asked ? [need.length ? `${plural(need.length, "company needs", "companies need")} something from you.` : "Nothing needs you right now.", `${brokers.filter(b => st(b) === "done").length} done.`].filter(Boolean).join(" ")
     : `One tap emails a deletion request to each one from your Gmail, ${DAILY} a day so Gmail doesn't block you.` + (LAW.has(me.state) ? "" : ` ${me.state} has no general privacy law that forces them to agree, though many delete for anyone who asks.`);
   if (me.state === "California") $("lead").append(" You also have a faster way: ", link("the state's DROP tool", "https://privacy.ca.gov/drop/", ""), " asks every registered broker at once.");
   $("blast").textContent = running ? "Sending" : left && !n ? "More tomorrow" : left ? `Delete me from ${asked ? "the next" : "the first"} ${n}` : "Everyone's been asked";
-  $("blast").disabled = running || !n; $("stop").hidden = !running; $("edit").disabled = running;
+  $("blast").disabled = running || !n; $("stop").hidden = !running; $("see").hidden = !need.length; $("see").textContent = `See the ${need.length === 1 ? "one" : need.length} that ${need.length === 1 ? "needs" : "need"} you`; $("edit").disabled = running;
   $("chase").hidden = !old; $("chase").textContent = `Remind ${plural(old, "company", "companies")} that never answered`; $("chase").disabled = running;
-  $("replies").hidden = !(need.length + rep.length); $("replies").replaceChildren(...[...need, ...rep].slice(0, 100).map(b => brokerRow(b, true)));
-  drawFinds(); drawForms(); drawList();
+  $("replies").hidden = !rep.length; $("replies").replaceChildren(...rep.slice(0, 100).map(b => brokerRow(b, true)));
+  drawNeeds(); drawFinds(); drawForms(); drawList();
 }
 function edit(on) {
   $("who").hidden = !on; $("main").hidden = $("rest").hidden = on;
@@ -378,6 +446,7 @@ $("who").onsubmit = async e => {
   $("save").disabled = false;
 };
 $("blast").onclick = blast; $("stop").onclick = () => { stopped = true; say("say", "Stopping after this one."); };
+$("see").onclick = () => $("needs").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 $("edit").onclick = () => edit(true); $("scan").onclick = scan; $("check").onclick = check; $("chase").onclick = chase;
 $("q").oninput = $("f").onchange = () => { shown = PAGE; drawList(); };
 $("more").onclick = () => { shown += 60; drawList(); };
@@ -387,7 +456,7 @@ addEventListener("claude:export", e => e.detail.setRows("#list", brokers.map(b =
   try { brokers = await (await fetch("brokers.json")).json(); } catch { $("lead").textContent = "Couldn't load the company list. Reload the page."; return; }
   draw();
   const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
-  use("sample").then(x => { sample = x; });
+  use("sample").then(x => { sample = x; }); use("comments").then(x => { comments = x; });
   const gotMcp = use("mcp").then(x => { mcp = x; });
   db = await use("db");
   if (!db) { $("lead").textContent = "Open this page in Claude to use it. It needs your Claude account to save progress and send from your Gmail."; return; }
