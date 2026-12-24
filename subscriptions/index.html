@@ -2,100 +2,122 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Subscription cutter</title>
-<meta name="claude:search" content="A personal subscription tracker and canceller. Shows every recurring charge as a block sized by monthly cost, marks what to cancel and why, groups services that overlap, and opens each vendor's cancel page in one click. Buttons hand a to-do or a cancellation to Claude. Checks Gmail for new charges, price rises and cancellation confirmations, and imports card statements. Pale ice background with hot pink cancel buttons. Also known as a subscription manager or recurring bill tracker.">
+<meta name="claude:search" content="A personal subscription tracker and canceller with four tabs: Home, Decide, Watching and All. It totals what is paid each month, asks one question at a time, and shows exactly where services overlap, what would be lost and the evidence before saying cancel. A watch list for kids, adults and live sports settles the streaming services. Buttons hand a cancellation to Claude. Plum and hot pink, with a phone tab bar. Also known as a subscription manager or bill tracker.">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Subs cutter">
-<meta name="theme-color" content="#dff1f7">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500&display=swap">
+<meta name="theme-color" content="#2b0c20">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <style>
 :root{color-scheme:light dark;
---bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e6f5fa);--soft:light-dark(#3b5a67,#a3c3cf);
---card:light-dark(#fff,#0d3140);--line:light-dark(#b9d9e4,#1f4a5b);--pink:#ff2e7e;--pinktext:light-dark(#b8004f,#ff8ab5);
---keep:light-dark(#06222e,#cfe9f2);--keepink:light-dark(#fff,#06222e);--check:light-dark(#8cc5d9,#2b6c85);--checkink:light-dark(#06222e,#fff)}
+--bg:light-dark(#fff,#160910);--panel:light-dark(#f7f2f5,#241019);--lift:light-dark(#fff,#321824);--ink:light-dark(#210a18,#fbeef4);--soft:light-dark(#6d5563,#c3a5b4);--line:light-dark(#e8dce3,#452635);
+--plum:light-dark(#2b0c20,#33101f);--pink:#ff2e7e;--pinktext:light-dark(#b8004f,#ff8ab5);--blush:light-dark(#ffe3ed,#4d1730);
+--cut:var(--pink);--check:light-dark(#8d5bd1,#b48cf0);--keep:light-dark(#210a18,#fbeef4);--shadow:0 1px 2px #210a1812,0 8px 24px #210a180f}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
-.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.band>*{max-width:1240px;margin-inline:auto}
-h1,h2,h3,.fig{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.08;letter-spacing:-.02em;margin:0}
-h1{font-size:clamp(32px,5.2vw,52px);max-width:19ch;text-wrap:balance}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:19px;line-height:1.2}
-p{margin:0}.soft{color:var(--soft)}.small{font-size:14px}
-button,.btn{font:600 15px/1.2 Inter,system-ui,sans-serif;min-height:44px;padding:10px 16px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
-.go{background:var(--pink);border-color:var(--pink);color:#06222e}.solid{background:var(--ink);color:var(--bg)}
-.plain{border-color:transparent;text-decoration:underline;text-underline-offset:3px;padding-inline:8px;font-weight:500}
-button:hover,.btn:hover{filter:brightness(1.07)}button:disabled{opacity:.55;cursor:default}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-weight:700;line-height:1.12;letter-spacing:-.022em;margin:0;text-wrap:balance}h2{font-size:26px}h3{font-size:18px;line-height:1.25;letter-spacing:-.012em}
+p,ul,ol{margin:0}a{color:inherit}.soft{color:var(--soft)}.small{font-size:14px}.num{white-space:nowrap}
+.wrap{max-width:1120px;margin-inline:auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+button,.btn{font:600 16px/1.2 "Schibsted Grotesk",system-ui,sans-serif;min-height:46px;padding:11px 18px;border-radius:12px;border:1px solid var(--line);background:var(--lift);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.go{background:var(--pink);border-color:var(--pink);color:#210a18}.solid{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.plain{border-color:transparent;background:none;padding-inline:8px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--soft)}
+button:hover,.btn:hover{filter:brightness(1.05)}button:active,.btn:active{transform:scale(.985)}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid var(--pink);outline-offset:2px}
-input,select{font:16px Inter,system-ui,sans-serif;min-height:44px;width:100%;padding:8px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
-label{font-size:14px;font-weight:500;display:grid;gap:4px}
-.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:clamp(18px,3vw,34px)}
-.top b{font:500 18px "Space Grotesk",Inter,sans-serif}.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.lead{margin:14px auto 22px;font-size:18px;max-width:1240px}
-#map{position:relative;height:clamp(340px,38vw,430px)}
-#map button{position:absolute;border:2px solid var(--bg);border-radius:10px;padding:10px 12px;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:start;font-weight:500;line-height:1.2}
-#map .fig{display:block;font-size:clamp(16px,2.2vw,28px);margin-top:2px}#map .xs{padding:6px 7px;font-size:13px}#map .xs .fig,#map .xxs *{display:none}
-.v-cut{background:var(--pink);color:#06222e}.v-check{background:var(--check);color:var(--checkink)}.v-rest{background:var(--card);color:var(--ink)}.v-keep{background:var(--keep);color:var(--keepink)}
-.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px!important;font-size:14px}.key span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;background:var(--c);vertical-align:-1px}
-.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 20px;margin-bottom:16px}
-.rows{display:grid;gap:10px}
-.row{background:var(--card);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 20px;scroll-margin-top:16px}
-.row .fig{font-size:24px;text-align:end;white-space:nowrap}.row .per{display:block;font:400 13px Inter,sans-serif;letter-spacing:0;color:var(--soft)}
-.row>.full{grid-column:1/-1}.row .acts{margin-top:6px}.why{max-width:68ch}
-.tag{display:inline-block;font:600 13px/1 Inter,sans-serif;letter-spacing:0;padding:4px 8px;border-radius:99px;background:var(--pink);color:#06222e;margin-inline-start:6px;vertical-align:2px}
-.warn{color:var(--pinktext);font-weight:600}
-details summary{cursor:pointer;min-height:32px;font-size:14px;font-weight:500;padding-top:6px}details ul,details ol{margin:4px 0 8px;padding-inline-start:20px;font-size:14px}a{color:inherit}
-.step{background:var(--bg);border-radius:8px;padding:14px 16px}
-.lap{background:var(--card);border-radius:12px;padding:20px}.lap .picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin-top:14px}
-.pick{border-radius:10px;padding:14px;display:grid;gap:2px;align-content:start}.pick .fig{font-size:22px}
-.dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.dates div{border-top:3px solid var(--c);padding-top:8px}
-.tools{display:grid;grid-template-columns:minmax(0,1fr) 170px 150px;gap:8px;margin-bottom:12px!important}
-.item{display:grid;grid-template-columns:14px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.item i{width:14px;height:14px;border-radius:4px}
-.item .amt{text-align:end;font-weight:600;white-space:nowrap}
-dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);padding:22px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto}dialog::backdrop{background:#06222eaa}
+input,select,textarea{font:16px "Schibsted Grotesk",system-ui,sans-serif;min-height:46px;width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--lift);color:var(--ink)}textarea{min-height:84px;resize:vertical}
+label{font-size:14px;font-weight:600;display:grid;gap:5px}
+.top{background:var(--plum);color:#fff;padding-top:env(safe-area-inset-top,0px)}.top .wrap{display:flex;align-items:center;gap:18px;min-height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.01em;margin-inline-end:auto}.brand svg{width:32px;height:32px;flex:none}
+.top #scan{background:#ffffff1c;border-color:#ffffff2e;color:#fff;min-height:44px;font-size:15px}
+nav{display:flex;gap:4px}nav button{background:none;border:0;color:#fff;min-height:44px;font-size:15px;padding:8px 14px}nav button svg{width:22px;height:22px;display:none}nav [aria-current=page]{background:#ffffff24}nav i{font:700 12px/18px "Schibsted Grotesk",sans-serif;background:var(--pink);color:#210a18;border-radius:9px;padding:0 6px}
+.hero{background:var(--plum);color:#fff;padding-block:clamp(16px,3vw,36px) clamp(30px,4vw,52px)}.hero .soft{color:#e7c3d4}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px;align-items:center}
+.hero h1{font-size:clamp(52px,9vw,84px);line-height:.98;letter-spacing:-.045em}.hero h1 small{display:block;font-size:17px;letter-spacing:0;line-height:1.4;font-weight:500;margin-top:10px}
+.hero h1.words{font-size:clamp(28px,5vw,42px);letter-spacing:-.025em;line-height:1.1}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.stats button{display:block;text-align:start;background:#ffffff14;border:0;color:#fff;font-weight:500;font-size:14px;padding:12px 16px;border-radius:14px;flex:1 1 130px}.stats b{display:block;font-size:22px;letter-spacing:-.02em}.stats .hot{background:var(--pink);color:#210a18}
+.cats{display:grid;gap:4px}.cats button{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;font-size:15px;padding:6px 0;border-radius:6px}.cats button:focus-visible{outline:3px solid var(--pink)}.cats u{grid-column:1/-1;height:8px;border-radius:4px;background:#ffffff1f;overflow:hidden}.cats u i{display:block;height:100%;border-radius:4px;background:#f3a9c6}.cats button:first-child u i{background:var(--pink)}#cats2 u{background:var(--line)}#cats2-s{display:none}
+main{padding-block:28px 60px;min-height:50vh}.view{display:grid;gap:36px}.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px;align-items:start}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 16px;margin-bottom:14px}.head p{flex-basis:100%;color:var(--soft);max-width:66ch}
+.card{background:var(--panel);border-radius:20px;padding:20px}.stack{display:grid;gap:12px}.stack>*{scroll-margin-top:80px}.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+.big{font-size:19px;line-height:1.4;max-width:58ch}
+.list{background:var(--panel);border-radius:20px;overflow:hidden}.li{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:3px 13px;align-items:center;padding:13px 16px;border-top:1px solid var(--line)}.li:first-child{border-top:0}.li:hover{background:var(--blush)}.li:focus-visible{outline:3px solid var(--pink);outline-offset:-3px}
+.li strong,.li small{display:block;overflow-wrap:anywhere}.li small{font-size:14px;line-height:1.35;color:var(--soft)}.li .num{text-align:end;font-weight:600}.li .num small{font-weight:400}
+.tile{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:18px;color:#fff;background:var(--c);flex:none}
+.pill{display:inline-block;font:600 13px/1 "Schibsted Grotesk",sans-serif;border-radius:20px;padding:5px 9px;border:1.5px solid var(--c);color:var(--ink);white-space:nowrap}.p-cut{--c:var(--pink);background:var(--pink);color:#210a18}.p-check{--c:var(--check)}.p-keep{--c:var(--line)}
+.who{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 13px;align-items:center}.who .num{text-align:end;font-weight:700;font-size:20px;line-height:1.15}.who .num small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.why{display:grid;gap:14px;margin-top:16px}.why .line{font-size:17px;font-weight:500;max-width:62ch}.why h4{font-size:14px;margin:0 0 6px;color:var(--soft);font-weight:600}
+.fact{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:5px 0;font-size:15px;line-height:1.4}.fact svg{width:20px;height:20px;margin-top:1px}.fact .soft{display:block;font-size:14px}
+.job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 0;border-top:1px solid var(--line);font-size:15px}.job:first-child{border-top:0}.job .chips{grid-column:1/-1}.job b{font-weight:600}.twice{color:var(--pinktext);font-weight:600;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{font-weight:500;font-size:15px;min-height:44px;padding:9px 14px;border-radius:22px;background:var(--lift)}.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.tag{font-size:14px;line-height:1.3;border-radius:8px;padding:4px 9px;background:var(--lift);border:1px solid var(--line)}
+.opts{display:grid;gap:8px;margin-top:16px}.opts button{justify-content:flex-start;text-align:start;font-weight:500;min-height:52px;background:var(--lift)}
+.ask{background:var(--blush)}.ask h3{font-size:22px;margin-top:6px;max-width:32ch}.ask .why{margin-top:12px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--soft);list-style:none}details summary::-webkit-details-marker{display:none}details ul,details ol{padding-inline-start:20px;font-size:15px}
+.step{background:var(--lift);border-radius:12px;padding:14px 16px;margin-top:14px}.warn{color:var(--pinktext);font-weight:600}
+.watch{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.watch:first-child{border:0}.watch button{min-height:44px;font-size:14px}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) 170px 160px;gap:8px;margin-bottom:14px}
+dialog{border:0;border-radius:22px;background:var(--bg);color:var(--ink);padding:22px;width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto}dialog::backdrop{background:#210a18a8}#sheet .x{position:sticky;top:0;float:inline-end;z-index:2;width:44px;padding:0;border-radius:22px}#sheet .who{padding-inline-end:56px}#sheet .who .num{grid-column:2;text-align:start}#sheet .who .num small{display:inline}
 form .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}form .wide{grid-column:1/-1}
-.cand{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;font-size:15px;font-weight:400;border-top:1px solid var(--line);padding:8px 0}.cand input{min-height:22px;width:22px}
-#toast{position:fixed;left:50%;bottom:20px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 8px 8px 16px;display:flex;gap:8px;align-items:center;max-width:calc(100vw - 24px);z-index:5}#toast button{border-color:var(--bg);color:var(--bg);min-height:36px}
+.cand{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;font-size:15px;font-weight:400;border-top:1px solid var(--line);padding:10px 0}.cand input{min-height:22px;width:22px}
+#toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 10px 10px 18px;display:flex;gap:10px;align-items:center;width:max-content;max-width:calc(100vw - 24px);z-index:9;font-size:15px}#toast button{background:none;border-color:currentColor;color:inherit;min-height:44px}
 [hidden]{display:none!important}
-@media(max-width:600px){.tools{grid-template-columns:1fr 1fr}.tools input{grid-column:1/-1}.row{padding:14px}.row .acts .btn,.row .acts button:not(.plain){flex:1}.row .acts button.go{flex:1 0 100%}#guide .go,#f-ask{width:100%}.item{gap:10px}.item button{padding-inline:2px}.dates{grid-template-columns:1fr 1fr;gap:14px 10px}}
+@media(max-width:760px){
+#cats{display:none}#cats2-s{display:block}
+.hero .wrap,.two{grid-template-columns:minmax(0,1fr)}main{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}h2{font-size:23px}.card{padding:18px 16px}
+nav{position:fixed;z-index:5;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding:6px max(8px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px));gap:0}nav button{flex:1;flex-direction:column;gap:3px;color:var(--soft);font-size:13px;padding:6px 2px;position:relative}nav button svg{display:block}nav [aria-current=page]{background:none;color:var(--pinktext)}nav i{position:absolute;top:1px;left:calc(50% + 7px)}
+.tools{grid-template-columns:1fr 1fr}.tools input{grid-column:1/-1}.acts .go,.acts .solid{flex:1 0 100%}#toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+#sheet{margin:auto 0 0;width:100%;max-width:100%;max-height:92dvh;border-radius:22px 22px 0 0;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
-<header class="band">
-  <div class="top"><b>Subscription cutter</b><div class="acts"><span class="soft small" id="scanned" role="status"></span><button class="solid" id="scan">Check my inbox</button></div></div>
-  <h1 id="finding">Loading your subscriptions</h1>
-  <p class="lead" id="lead"></p>
-  <p class="soft small" id="fresh" role="status" style="margin-bottom:18px"></p>
-  <p id="note" class="step" style="background:var(--card);margin-bottom:22px;font-weight:500" hidden></p>
-  <section id="guide" class="lap" style="margin-bottom:22px" aria-label="Do this next" hidden></section>
-  <div id="map" aria-label="Subscriptions sized by monthly cost"></div>
-  <div class="key" id="key"><span style="--c:var(--pink)">Cancel</span><span style="--c:var(--check)">Your call</span><span style="--c:var(--keep)">Keep</span><span id="nokey" class="soft" style="--c:transparent"></span></div>
-</header>
-<main>
-  <section class="band" id="doing-s" hidden><div class="head"><h2>Finish these cancellations</h2></div><div class="rows" id="doing"></div></section>
-  <section class="band" id="cut-s" hidden><div class="head"><h2>Cancel these</h2><button id="brief">Copy cancel list for Claude in Chrome</button></div><div class="rows" id="cut"></div></section>
-  <section class="band" id="laps-s" hidden><div class="head"><h2>Where you overlap</h2></div><div class="rows" id="laps"></div></section>
-  <section class="band" id="check-s" hidden><div class="head"><h2>Your call</h2><p class="soft small">Worth a look. I can't tell from email whether you use these.</p></div><div class="rows" id="check"></div></section>
-  <section class="band" id="unsure-s" hidden><div class="head"><h2>Are you still paying for these?</h2><p class="soft small">I saw signs of them, not proof. None are counted in your total.</p></div><div class="rows" id="unsure"></div></section>
-  <section class="band" id="next-s" hidden><div class="head"><h2>Next charges</h2></div><div class="dates" id="next"></div></section>
-  <section class="band" id="all-s"><div class="head"><h2>Everything</h2><div class="acts"><button id="add">Add one</button><button id="imp">Import card statement</button><input type="file" id="csv" accept=".csv,text/csv" hidden aria-label="Card statement CSV"></div></div>
-    <div class="tools"><input id="q" type="search" placeholder="Search name, card or category" aria-label="Search"><select id="show" aria-label="Show"><option value="on">Active</option><option value="maybe">Not sure</option><option value="off">Cancelled</option><option value="all">All</option></select><select id="sort" aria-label="Sort"><option value="cost">Highest cost</option><option value="next">Next charge</option><option value="name">Name</option></select></div>
-    <div id="all"></div>
-    <p class="soft small" style="margin-top:16px">Email only shows services that send receipts. A card statement CSV catches the silent ones; the file is read in this page and never uploaded.</p>
-  </section>
+<header class="top"><div class="wrap"><span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ff2e7e"/><g fill="#210a18"><path d="M5 10a2 2 0 0 1 2-2h9l-3 16H7a2 2 0 0 1-2-2z"/><path d="M18.500 9H25a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-9.500z"/></g><path d="M5 12.500h10.200l-.5 2.600H5zM17.700 13.500H27v2.600h-9.800z" fill="#ff8ab5"/></svg>Subscription cutter</span>
+  <nav id="nav" aria-label="Sections">
+    <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</button>
+    <button data-tab="decide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l2 2 4-4M4 17l2 2 4-4M13 8h7M13 18h7"/></svg>Decide<i id="n-decide" hidden></i></button>
+    <button data-tab="watch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M10.500 8.500v5l4-2.500z"/></svg>Watching</button>
+    <button data-tab="all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>All</button></nav>
+  <button id="scan">Check inbox</button></div></header>
+<section class="hero" id="hero"><div class="wrap"><div><h1 id="finding" class="words">Loading your subscriptions</h1><div class="stats" id="stats"></div><p class="soft small" style="margin-top:16px"><span id="fresh" role="status"></span> <span id="scanned" role="status"></span></p></div><div class="cats" id="cats" aria-label="Where the money goes"></div></div></section>
+<main class="wrap">
+  <div class="view" id="v-home">
+    <p id="note" class="card" hidden></p>
+    <div class="two"><div class="stack"><section id="guide" class="card" aria-label="Do this next" hidden></section><section id="h-ask"></section></div>
+    <section id="next-s" hidden><div class="head"><h2>Coming up</h2></div><div class="list" id="next"></div></section></div>
+    <section id="cats2-s"><div class="head"><h2>Where the money goes</h2></div><div class="card cats" id="cats2"></div></section>
+  </div>
+  <div class="view" id="v-decide" hidden>
+    <section id="doing-s" hidden><div class="head"><h2>Finish these cancellations</h2></div><div class="stack" id="doing"></div></section>
+    <section id="ask-s"><div id="asks"></div></section>
+    <section id="cut-s" hidden><div class="head"><h2>Ready to cancel</h2><button id="brief">Copy as a list</button></div><div class="stack" id="cut"></div></section>
+    <section id="laps-s" hidden><div class="head"><h2>Where you pay twice</h2><p>Each line is one thing you get. The names under it are everything you pay for that includes it.</p></div><div class="stack" id="laps"></div></section>
+    <section id="unsure-s" hidden><div class="head"><h2>Still paying for these?</h2><p>I saw signs of them, not proof. None are in your total.</p></div><div class="stack" id="unsure"></div></section>
+    <section id="check-s" hidden><div class="head"><h2>Not decided yet</h2></div><div class="list" id="check"></div></section>
+    <section id="done-s" hidden><div class="head"><h2>Your answers</h2></div><div class="list" id="answers"></div></section>
+  </div>
+  <div class="view" id="v-watch" hidden></div>
+  <div class="view" id="v-all" hidden><section>
+    <div class="head"><h2>Everything</h2><div class="acts" style="margin:0"><button id="add">Add one</button><button id="imp">Import statement</button><input type="file" id="csv" accept=".csv,text/csv" hidden aria-label="Card statement CSV"></div></div>
+    <div class="tools"><input id="q" type="search" placeholder="Search name or category" aria-label="Search"><select id="show" aria-label="Show"><option value="on">Active</option><option value="maybe">Not sure</option><option value="off">Cancelled</option><option value="all">All</option></select><select id="sort" aria-label="Sort"><option value="cost">Highest cost</option><option value="next">Next charge</option><option value="name">Name</option></select></div>
+    <div class="list" id="all"></div>
+    <p class="soft small" style="margin-top:16px">Email only shows services that send receipts. A card statement CSV catches the silent ones. The file is read on this page and never uploaded.</p>
+  </section></div>
 </main>
+<input type="file" id="shot" accept="image/png,image/jpeg,image/webp" hidden aria-label="Screenshot">
+<dialog id="sheet" aria-label="Subscription details"></dialog>
 <dialog id="ed"><form id="form"><h2 id="edh">Edit</h2><div class="grid">
   <label class="wide">Name<input id="f-name" required maxlength="80"></label>
   <label>Price<input id="f-price" type="number" min="0" step="0.01" inputmode="decimal"></label>
   <label>Billed<select id="f-cycle"><option>monthly</option><option>annual</option><option value="bimonthly">every 2 months</option><option>quarterly</option><option>weekly</option><option value="usage">usage (monthly average)</option></select></label>
   <label>Next charge<input id="f-next" type="date"></label>
-  <label>Verdict<select id="f-verdict"><option value="keep">Keep</option><option value="check">Your call</option><option value="cut">Cancel</option></select></label>
-  <label>Category<input id="f-cat" maxlength="40"></label><label>Billed through<input id="f-via" maxlength="60"></label>
+  <label>Category<input id="f-cat" maxlength="40"></label><label class="wide">Billed through<input id="f-via" maxlength="60"></label>
   <label class="wide">Cancel page link<input id="f-url" type="url" placeholder="https://"></label></div>
-  <div class="acts"><button class="solid" type="submit">Save</button><button type="button" id="f-close">Close</button><button type="button" class="go" id="f-ask" hidden>Have Claude cancel it</button><button type="button" class="plain" id="f-del">Remove from list</button></div></form></dialog>
-<dialog id="impd"><h2>Repeating charges found</h2><p class="soft small" id="impnote" style="margin:8px 0"></p><div id="cands"></div><div class="acts" style="margin-top:16px"><button class="solid" id="impadd">Add ticked</button><button id="impclose">Close</button></div></dialog>
+  <div class="acts"><button class="solid" type="submit">Save</button><button type="button" id="f-close">Close</button><button type="button" class="plain" id="f-del">Remove from list</button></div></form></dialog>
+<dialog id="impd"><h2>Repeating charges found</h2><p class="soft small" id="impnote" style="margin:8px 0"></p><div id="cands"></div><div class="acts"><button class="solid" id="impadd">Add ticked</button><button id="impclose">Close</button></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+<script src="watch.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
