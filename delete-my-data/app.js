@@ -222,7 +222,8 @@ const sentences = t => t.replace(/<?https?:\/\/[^\s<>]+>?/g, " (link) ").split(/
 const BLOCKED = /\b(not|cannot|can't|don't|unable to|no longer)\b.{0,50}\b(process|processed|accept|accepted|monitored|handle|handled|exercise|made through)\b/i;
 const TODO = /\b(submit|submitted|resubmit|complete|fill|use|using|visit|follow)\b.{0,140}(\bforms?\b|webform|portal|link below|opt.?out|self-service|instructions|\(link\))|requests? (must|can|should|may) be (submitted|made)|please (\w+ )?(forward|resubmit|verify|confirm)|respond to this email with|click (here|the (link|button))/i;
 const NOT_YET = /\bif (we|further|additional|it|your)\b|\bwe (may|might)\b|no further action|for more information|to learn more|privacy policy at|can be found in|future requests|help center|frequently asked|^.{0,20}if you have submitted/i;
-const GONE = /\b(have|has|was|were) (been )?(processed|completed|fulfilled) your (deletion|delete|removal|erasure)|\byour (deletion |removal |opt-out )?request( to [\w -]{3,30})? (has|have) been (processed and )?(completed|fulfilled)|\b(has|have) been (successfully |permanently )?(deleted|removed|suppressed|erased|redacted|opted out)|\b(we|was|were) (deleted|removed|erased)\b|\b(no|not any) (matching )?(records?|data|information|profile)( \w+){0,3} (found|matching|about you|on you)|(unable to|did not|didn't|could not|couldn't) (locate|find)/i;
+const GONE = /\b(have|has|was|were) (been )?(processed|completed|fulfilled) your (deletion|delete|removal|erasure|request to (delete|erase|remove|opt[- ]out))|\b(we|we've) (completed|fulfilled|processed) your (deletion |removal |opt-out )?request to (delete|erase|remove|opt[- ]out)|\byour (deletion |removal |opt-out )?request( to [\w -]{3,30})? (has|have) been (processed and )?(completed|fulfilled)|\b(has|have) been (successfully |permanently )?(deleted|removed|suppressed|erased|redacted|opted out)|\b(we|was|were) (deleted|removed|erased)\b|\b(no|not any) (matching )?(records?|data|information|profile)( \w+){0,3} (found|matching|about you|on you)|(unable to|did not|didn't|could not|couldn't) (locate|find)/i;
+const LINK = /\b(verify|confirm)\b.{0,60}\b(email|owner|identity|request)\b/i; // a link to click, which anything they send afterwards makes old news
 function judge(from, t) {
   if (DAEMON.test(from)) return "failed";
   const all = sentences(t);
@@ -292,12 +293,14 @@ async function check() {
         if (!b || !fresh(b, m)) continue;
         const words = own(raw), state = judge(from, words), at = Date.parse(m.date), old = best.get(b);
         const hit = { state, at, bounced, note: bounced ? `${b.email} doesn't take email any more.` : noteFrom(words, state), mail: safeUrl(t.viewUrl || m.viewUrl), form: formIn(b, from, raw) };
-        if (!old || RANK[state] > RANK[old.state] || (state === old.state && at > old.at)) best.set(b, { ...hit, at: Math.max(at, old?.at || 0) }); else old.at = Math.max(at, old.at);
+        hit.link = state === "need" && LINK.test(hit.note);
+        if (old && hit.link && old.at > at) continue;
+        if (!old || (old.link && at > old.at) || RANK[state] > RANK[old.state] || (state === old.state && at > old.at)) best.set(b, { ...hit, at: Math.max(at, old?.at || 0) }); else old.at = Math.max(at, old.at);
       }
     }
     for (const [b, { at, ...hit }] of best) {
       // "We got your email" must not hide an earlier "please use our form".
-      if (hit.state === "replied" && ["need", "failed"].includes(st(b))) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, help: 0 });
+      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, help: 0 });
     }
     const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
     say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
