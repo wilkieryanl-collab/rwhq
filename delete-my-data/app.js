@@ -24,7 +24,7 @@ const EXTRAS = [
   ["Freeze your credit", "Stops anyone opening accounts with data that already leaked. Do Equifax, Experian and TransUnion.", "https://consumer.ftc.gov/articles/credit-freezes-and-fraud-alerts", "See how"],
 ];
 
-let db, mcp, sample, comments, brokers = [], me = null, running = false, stopped = false, shown = PAGE, loaded = false;
+let db, mcp, sample, comments, brokers = [], me = null, running = false, stopped = false, shown = PAGE, loaded = false, show = "all", kept = {};
 let synced = 0, checked = 0; try { checked = +localStorage.getItem("checked") || 0; } catch {}
 const req = new Map(), finds = new Map(), tab = (() => { // survives a reload, so the page doesn't lock itself out of its own sending lease
   const fresh = Math.random().toString(36).slice(2);
@@ -73,7 +73,7 @@ function letter(b, listing, chase) {
 
 function ask(title, note, text, yes) {
   $("dt").textContent = title; $("dn").textContent = note; $("dp").textContent = text; $("dy").textContent = yes;
-  $("dlg").showModal();
+  $("dlg").showModal(); $("dlg").scrollTop = 0; // focus lands on the button, but the top says what you are agreeing to
   return new Promise(res => {
     const end = v => { $("dy").onclick = $("dx").onclick = $("dlg").oncancel = null; $("dlg").close(); res(v); };
     $("dy").onclick = () => end(true); $("dx").onclick = () => end(false); $("dlg").oncancel = () => end(false);
@@ -107,7 +107,7 @@ async function send(queue, { chase = false, listing = "", again = false } = {}) 
       if (now) req.set(b.id, now); else req.delete(b.id);
       if (chase ? !late(b) : !(again ? ["new", "failed", "need", "done"] : ["new", "failed"]).includes(st(b))) continue;
       const before = now ? { ...now } : null;
-      say("say", `Asking ${b.names[0]}. ${ok + bad + 1} of ${queue.length}. Keep this page open.`);
+      say("say", `Asking ${b.names[0].replace(/\.$/, "")}. ${ok + bad + 1} of ${queue.length}. Keep this page open.`); $("bar").style.width = `${(ok + bad) / queue.length * 100}%`;
       await write(b, { state: "sending", at: Date.now(), listing: listing || now?.listing || "" });
       const m = letter(b, listing || now?.listing, chase);
       try {
@@ -129,7 +129,7 @@ async function send(queue, { chase = false, listing = "", again = false } = {}) 
       if (b !== queue.at(-1)) await wait(GAP);
     }
   } catch { msg = "Couldn't save your progress, so I stopped sending."; }
-  running = false;
+  running = false; $("bar").style.width = "0";
   const sum = ok || bad ? `Asked ${plural(ok, "company", "companies")}.` + (bad ? ` ${bad} didn't go through.` : "") : "";
   say("say", [sum, msg].filter(Boolean).join(" ") || "Those were already asked.");
   draw();
@@ -201,7 +201,7 @@ function drawFinds() {
       acts.append(link(known ? "Open opt-out form" : "Hide from Google", known ? known[2] : "https://support.google.com/websearch/answer/12719076"));
     }
     acts.append(el("button", { textContent: "Gone", onclick: () => setFind(id, "gone") }), el("button", { textContent: "Not me", onclick: () => setFind(id, "notme") }));
-    return el("li", {}, el("span", {}, el("b", {}, url ? link(f.site, url, "") : f.site), el("small", { textContent: [(f.shows || []).join(", "), f.sure === "likely" ? "Probably you" : "Might be you"].filter(Boolean).join(". ") }), el("small", { textContent: hostOf(url) })), acts);
+    return el("li", { className: "item" }, el("span", {}, el("b", {}, url ? link(f.site, url, "") : f.site), el("small", { textContent: [(f.shows || []).join(", "), f.sure === "likely" ? "Probably you" : "Might be you"].filter(Boolean).join(". ") }), el("small", { textContent: hostOf(url) })), acts);
   }));
   const q = s => "https://www.google.com/search?q=" + encodeURIComponent(s);
   $("look").replaceChildren("Or search Google yourself: ", link("name and city", q(`"${me.name}" "${me.city}"`), ""), ", ", link("address and phone listings", q(`"${me.name}" ${me.state} address phone relatives`), ""), ", ", link("your email", q(`"${me.email}"`), ""), ".");
@@ -313,19 +313,31 @@ function noteFrom(t, state) {
 
 /* ---------- drawing ---------- */
 const mark = (b, state) => write(b, { state }).then(draw, () => say("say", "Couldn't save that. Try again."));
+const KIND = b => needy(b) ? "need" : st(b) === "done" ? "done" : inFlight(b) ? "asked" : "";
 function brokerRow(b, withNote) {
-  const s = st(b), r = req.get(b.id), acts = el("span", { className: "row" });
-  if (LABEL[s]) acts.append(el("span", { className: "st", textContent: LABEL[s] + (r?.at && s === "sent" ? " " + when(r.at) : "") }));
-  if (r?.mail && ["need", "replied", "failed"].includes(s)) acts.append(link("Open email", r.mail));
-  if (b.moved && s === "need" && (r?.asks || 0) < 2) acts.append(el("button", { textContent: "Send to the right address", disabled: running, onclick: () => one(b, "", true) }));
-  if ((s === "new" || (s === "failed" && !r?.bounced)) && !b.form) acts.append(el("button", { textContent: s === "failed" ? "Try again" : "Delete", disabled: running, onclick: () => one(b) }));
-  if (b.form && s === "new" || s === "failed" || s === "need") { const u = safeUrl(r?.form) || safeUrl(b.optout); if (u) acts.append(link("Open form", u)); }
-  if (s === "skipped") acts.append(el("button", { textContent: "Undo", onclick: () => mark(b, "need") }));
-  if (["need", "replied", "sent"].includes(s) || (b.form && s === "new")) acts.append(el("button", { textContent: "Mark done", onclick: () => mark(b, "done") }));
-  if (s === "done") acts.append(el("button", { textContent: "Undo", onclick: () => r?.asks ? mark(b, "sent") : db.doc("requests/" + b.id).delete().then(() => { req.delete(b.id); draw(); }) }));
-  const facts = [b.flags.join(", "), b.done ? `Honored ${b.done.toLocaleString()} deletion requests in 2024` : ""].filter(Boolean).join(". ");
-  return el("li", {}, el("span", {}, el("b", { textContent: b.names.join(", ") }), el("small", { textContent: b.sites.slice(0, 4).join(", ") }),
-    el("small", { textContent: withNote ? r?.note || "" : facts && facts[0].toUpperCase() + facts.slice(1) })), acts);
+  const s = st(b), r = req.get(b.id);
+  return el("li", {}, el("button", { className: "co", onclick: () => open(b) }, el("i", { className: "dot " + KIND(b) }),
+    el("span", {}, el("b", { textContent: b.names[0] }), el("small", { textContent: withNote && r?.note || b.sites.slice(0, 3).join(", ") })),
+    el("span", { className: "st", textContent: LABEL[s] + (r?.at && s === "sent" ? " " + when(r.at) : "") })));
+}
+// Everything about one company, and everything you can do about it.
+function open(b) {
+  const s = st(b), r = req.get(b.id), acts = [], p = t => el("p", { textContent: t }), act = (textContent, fn, cls = "", disabled = false) => acts.push(el("button", { className: cls, textContent, disabled, onclick: () => { $("sheet").close(); fn(); } }));
+  $("sname").textContent = b.names.join(", "); $("ssites").textContent = b.sites.join(", ");
+  $("sfacts").replaceChildren(...[
+    LABEL[s] && p(LABEL[s] + (r?.at ? (s === "sent" ? " " : ". Asked ") + when(r.at) : "") + "."), r && (needy(b) ? p(wants(b)) : r.note && p(r.note)),
+    b.done && p(`Honored ${b.done.toLocaleString()} deletion requests in 2024.`), b.flags.length && p(`They say they handle: ${b.flags.join(", ")}.`),
+  ].filter(Boolean));
+  if (b.moved && s === "need" && (r?.asks || 0) < 2) act("Send to the right address", () => one(b, "", true), "go", running);
+  if ((s === "new" || (s === "failed" && !r?.bounced)) && !b.form) act(s === "failed" ? "Try again" : "Ask them to delete me", () => one(b), "go", running);
+  if (needy(b)) act("See what they need", () => { location.hash = "#needs"; }, "go");
+  if (r?.mail) acts.push(link("Open their email", r.mail));
+  if (b.form && s === "new" || needy(b)) { const u = safeUrl(r?.form) || safeUrl(b.optout); if (u) acts.push(link("Open their form", u)); }
+  if (["need", "replied", "sent"].includes(s) || (b.form && s === "new")) act("Mark as done", () => mark(b, "done"));
+  if (s === "skipped") act("Bring it back", () => mark(b, "need"));
+  if (s === "done") act("Undo", () => r?.asks ? mark(b, "sent") : db.doc("requests/" + b.id).delete().then(() => { req.delete(b.id); draw(); }));
+  act("Close", () => {}, "quiet");
+  $("sacts").replaceChildren(...acts); $("sheet").showModal();
 }
 // What a company wants, in plain words. Claude writes r.ask after reading the email; until then, work it out.
 function wants(b) {
@@ -336,18 +348,21 @@ function wants(b) {
   return (safeUrl(r.form) ? "They only take requests on their own form." : "They answered and want something more.") + (r.note ? ` They wrote: "${r.note}"` : "");
 }
 function needRow(b) {
-  const r = req.get(b.id), acts = el("div", { className: "row" }), mine = withClaude(b), form = safeUrl(r.form) || (r.mail && !r.bounced && !r.own ? "" : safeUrl(b.optout));
-  if (mine) acts.append(el("button", { textContent: "Take it back", onclick: () => write(b, { help: 0 }).then(() => { say("needsay", ""); draw(); }, oops) }));
-  else if (r.reply?.to) acts.append(el("button", { className: "go", textContent: "Answer them", onclick: () => answer(b) }));
-  else if (st(b) === "failed" && !r.bounced) acts.append(el("button", { className: "go", textContent: "Try again", disabled: running, onclick: () => one(b) }));
-  else if (!r.own) acts.append(el("button", { className: "go", textContent: "Let Claude do it", onclick: e => hand([b], e.currentTarget) }));
-  if (!mine) {
+  const r = req.get(b.id), acts = el("div", { className: "acts" }), more = el("div", { className: "row" }), mine = withClaude(b), form = safeUrl(r.form) || (r.mail && !r.bounced && !r.own ? "" : safeUrl(b.optout));
+  const small = (textContent, onclick) => more.append(el("button", { className: "quiet", textContent, onclick }));
+  if (mine) small("Take it back", () => write(b, { help: 0 }).then(() => { say("needsay", ""); draw(); }, oops));
+  else {
+    // own: it wants something private, so it is never handed over
+    if (r.reply?.to) acts.append(el("button", { className: "go", textContent: "Answer them", onclick: () => answer(b) }));
+    else if (st(b) === "failed" && !r.bounced) acts.append(el("button", { className: "go", textContent: "Try again", disabled: running, onclick: () => one(b) }));
+    else if (!r.own) acts.append(el("button", { className: "go", textContent: "Let Claude do it", onclick: e => hand([b], e.currentTarget) }));
     if (form) acts.append(link("Do it myself", form));
-    if (safeUrl(r.mail)) acts.append(link("Open email", r.mail));
+    if (safeUrl(r.mail)) more.append(link("Open email", r.mail, "btn quiet"));
   }
-  acts.append(el("button", { textContent: "Done", onclick: () => mark(b, "done") }));
-  if (!mine) acts.append(el("button", { textContent: "Skip", onclick: () => mark(b, "skipped") }));
-  return el("li", { className: "need" }, el("div", {}, el("b", { textContent: b.names[0] }), el("small", { textContent: b.sites.slice(0, 2).join(", ") }), el("p", { textContent: wants(b) })), acts);
+  small("Done", () => mark(b, "done"));
+  if (!mine) small("Skip", () => mark(b, "skipped"));
+  acts.append(more);
+  return el("li", { className: "need" }, el("div", {}, el("h3", { textContent: b.names[0] }), el("small", { textContent: b.sites.slice(0, 2).join(", ") }), el("p", { textContent: wants(b) })), acts);
 }
 const oops = () => say("needsay", "Couldn't save that. Try again.");
 // Hands companies to the Claude chat that looks after this page, as a comment on it.
@@ -358,7 +373,7 @@ async function hand(list, at) {
   let sent = false, no = "";
   try {
     if (await comments?.canSendToClaude() === "available") {
-      await comments.sendToClaude({ anchor: await comments.anchorFor($("needs")), text: `Please take care of ${list.length === 1 ? "this company" : "these companies"} for me: ${names}. Do everything you can, and only come back to me for what has to be me.`.slice(0, 1200) });
+      await comments.sendToClaude({ anchor: await comments.anchorFor($("needh")), text: `Please take care of ${list.length === 1 ? "this company" : "these companies"} for me: ${names}. Do everything you can, and only come back to me for what has to be me.`.slice(0, 1200) });
       sent = true;
     }
   } catch (e) { no = e?.code || ""; }
@@ -387,88 +402,113 @@ async function answer(b) {
 }
 function drawNeeds() {
   const all = brokers.filter(needy), yours = all.filter(b => !withClaude(b)), theirs = all.filter(withClaude), easy = yours.filter(b => !req.get(b.id).reply && !req.get(b.id).own && !(st(b) === "failed" && !req.get(b.id).bounced));
-  $("needs").hidden = !all.length; $("needh").textContent = yours.length ? `${plural(yours.length, "company needs", "companies need")} you` : "Nothing needs you right now";
-  $("needlist").hidden = !yours.length; $("needlist").replaceChildren(...yours.map(needRow));
+  $("needh").textContent = yours.length ? `${plural(yours.length, "company needs", "companies need")} you` : "You're all caught up";
+  $("neednote").hidden = !yours.length;
+  $("needlist").replaceChildren(...(yours.length ? yours.map(needRow) : [el("li", { className: "empty" }, "If a company wants something from you, it shows up here.")]));
   $("handall").hidden = easy.length < 2; $("handall").textContent = `Let Claude do ${easy.length === yours.length ? "all" : "the other"} ${easy.length}`; $("handall").disabled = false;
   $("handall").onclick = e => hand(easy, e.currentTarget);
-  $("claudeh").hidden = $("claudelist").hidden = !theirs.length; $("claudeh").textContent = `Claude has ${theirs.length}`; $("claudelist").replaceChildren(...theirs.map(needRow));
+  $("claudebox").hidden = !theirs.length; $("claudeh").textContent = `Claude has ${theirs.length}`; $("claudelist").replaceChildren(...theirs.map(needRow));
+  $("badge").hidden = !yours.length; $("badge").textContent = yours.length;
 }
-function filtered() {
-  const q = $("q").value.trim().toLowerCase(), f = $("f").value;
-  return brokers.filter(b => (!q || (b.names.join(" ") + " " + b.sites.join(" ")).toLowerCase().includes(q)) &&
-    ({ all: true, people: b.people, new: st(b) === "new", wait: ["sent", "sending", "unsure", "replied"].includes(st(b)), need: needy(b), done: st(b) === "done" })[f]);
-}
+const SHOW = {
+  all: ["All", () => true], people: ["People search", b => b.people], new: ["Not asked", b => st(b) === "new"],
+  wait: ["Waiting", b => ["sent", "sending", "unsure", "replied"].includes(st(b))], need: ["Needs you", b => needy(b)], done: ["Done", b => st(b) === "done"], skipped: ["Skipped", b => st(b) === "skipped"],
+};
+const pick = k => { show = k; shown = PAGE; drawList(); };
 function drawList() {
-  const all = filtered();
-  $("list").replaceChildren(...(all.length ? all.slice(0, shown).map(b => brokerRow(b)) : [el("li", {}, "Nothing matches.")]));
+  const q = $("q").value.trim().toLowerCase(), all = brokers.filter(b => (!q || (b.names.join(" ") + " " + b.sites.join(" ")).toLowerCase().includes(q)) && SHOW[show][1](b));
+  const chips = Object.entries(SHOW).map(([k, [name, test]]) => [k, name, brokers.filter(test).length]).filter(([k, , n]) => n || k === show);
+  if ($("chips").children.length !== chips.length) $("chips").replaceChildren(...chips.map(([k]) => el("button", { onclick: () => pick(k) })));
+  chips.forEach(([k, name, n], i) => { const c = $("chips").children[i]; c.onclick = () => pick(k); c.setAttribute("aria-pressed", k === show); c.replaceChildren(name, el("span", { textContent: n })); });
+  $("list").replaceChildren(...(all.length ? all.slice(0, shown).map(b => brokerRow(b)) : [el("li", { className: "empty" }, el("b", { textContent: "Nothing here" }), q ? "Try a shorter search." : "Companies show up here as things change.")]));
   $("more").hidden = all.length <= shown; $("more").textContent = `Show more (${all.length - Math.min(shown, all.length)} left)`;
 }
 function drawForms() {
   $("formlist").replaceChildren(...FORMS.map(([name, look, form, mac, tip]) => {
     const id = "form-" + name.toLowerCase().replace(/[^a-z]+/g, "-"), done = req.get(id)?.state === "done";
     const flip = () => (done ? db.doc("requests/" + id).delete().then(() => req.delete(id)) : db.doc("requests/" + id).set({ state: "done", at: 0 }).then(() => req.set(id, { state: "done", at: 0 }))).then(draw, () => say("say", "Couldn't save that. Try again."));
-    return el("li", {}, el("span", {}, el("b", { textContent: name }), mac ? el("small", { textContent: "RW HQ on your Mac also tries this one, so check there first" }) : tip ? el("small", { textContent: tip }) : ""),
+    return el("li", { className: "item" }, el("span", {}, el("b", { textContent: name }), mac ? el("small", { textContent: "RW HQ on your Mac also tries this one, so check there first" }) : tip ? el("small", { textContent: tip }) : ""),
       el("span", { className: "row" }, done ? el("span", { className: "st", textContent: "Done" }) : link("Look me up", look), done || look === form ? "" : link("Open form", form), el("button", { textContent: done ? "Undo" : "Mark done", onclick: flip })));
   }));
 }
 function draw() {
-  if (!brokers.length) return;
+  if (!brokers.length || !loaded || !me) return;
   $("wall").replaceChildren(...brokers.map(b => el("i", { className: st(b) === "done" ? "done" : inFlight(b) ? "asked" : "", title: b.names[0] })));
-  if (!loaded || !me) return;
-  const asked = brokers.filter(b => inFlight(b) || st(b) === "done").length, left = brokers.filter(isNew).length, room = Math.max(0, DAILY - sentToday()), n = Math.min(left, room);
-  const need = brokers.filter(b => needy(b) && !withClaude(b)), rep = brokers.filter(b => st(b) === "replied"), old = brokers.filter(late).length;
-  $("title").textContent = asked ? `${asked} of ${brokers.length} asked to delete you` : `${brokers.length} places trade in people's data. Get out of them.`;
-  $("lead").textContent = asked ? [need.length ? `${plural(need.length, "company needs", "companies need")} something from you.` : "Nothing needs you right now.", `${brokers.filter(b => st(b) === "done").length} done.`].filter(Boolean).join(" ")
+  const count = f => brokers.filter(f).length, done = count(b => st(b) === "done"), asked = count(inFlight) + done, left = count(isNew), room = Math.max(0, DAILY - sentToday()), n = Math.min(left, room);
+  const need = count(b => needy(b) && !withClaude(b)), waiting = count(SHOW.wait[1]), old = count(late);
+  $("title").replaceChildren(...(asked ? [el("b", { textContent: asked }), " ", el("span", { textContent: `of ${brokers.length} companies asked to delete you` })] : [`${brokers.length} companies trade in people's data. Get out of them.`]));
+  $("lead").textContent = !left ? "Every company has been asked. Now it's their turn." : asked ? `${left} to go, up to ${DAILY} a day so Gmail doesn't block you.`
     : `One tap emails a deletion request to each one from your Gmail, ${DAILY} a day so Gmail doesn't block you.` + (LAW.has(me.state) ? "" : ` ${me.state} has no general privacy law that forces them to agree, though many delete for anyone who asks.`);
-  if (me.state === "California") $("lead").append(" You also have a faster way: ", link("the state's DROP tool", "https://privacy.ca.gov/drop/", ""), " asks every registered broker at once.");
+  if (me.state === "California") $("lead").append(" You also have a faster way: ", el("a", { href: "https://privacy.ca.gov/drop/", target: "_blank", rel: "noopener noreferrer", style: "color:#fff", textContent: "the state's DROP tool" }), " asks every registered broker at once.");
   $("blast").textContent = running ? "Sending" : left && !n ? "More tomorrow" : left ? `Delete me from ${asked ? "the next" : "the first"} ${n}` : "Everyone's been asked";
-  $("blast").disabled = running || !n; $("stop").hidden = !running; $("see").hidden = !need.length; $("see").textContent = `See the ${need.length === 1 ? "one" : need.length} that ${need.length === 1 ? "needs" : "need"} you`; $("edit").disabled = running;
+  $("blast").disabled = running || !n; $("stop").hidden = !running; $("hush").hidden = running; $("edit").disabled = running;
+  $("see").hidden = !need; $("see").textContent = `See the ${need === 1 ? "one" : need} that ${need === 1 ? "needs" : "need"} you`;
+  const stat = (n, name, go, cls = "") => el("button", { className: cls, onclick: go }, el("b", { textContent: n }), name), list = k => () => { pick(k); location.hash = "#companies"; };
+  $("stats").replaceChildren(stat(need, "Needs you", () => { location.hash = "#needs"; }, need ? "hot" : ""), stat(waiting, "Waiting", list("wait")), stat(done, "Done", list("done")));
   $("chase").hidden = !old; $("chase").textContent = `Remind ${plural(old, "company", "companies")} that never answered`; $("chase").disabled = running;
-  $("replies").hidden = !rep.length; $("replies").replaceChildren(...rep.slice(0, 100).map(b => brokerRow(b, true)));
+  const news = brokers.filter(b => ["replied", "done"].includes(st(b)) && req.get(b.id).seen).sort((a, b) => req.get(b.id).seen - req.get(a.id).seen).slice(0, 8);
+  $("replies").replaceChildren(...(news.length ? news.map(b => brokerRow(b, true)) : [el("li", { className: "empty" }, "Replies land here. Companies often take up to 45 days.")]));
+  $("me").textContent = me.name.split(" ").map(x => x[0]).filter((_, i, a) => !i || i === a.length - 1).join("").toUpperCase();
+  $("mine").replaceChildren(...[["Name", me.name], ["Gmail", me.email], ["City", me.city], ["State", me.state]].map(([k, v]) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }))));
   drawNeeds(); drawFinds(); drawForms(); drawList();
 }
 function edit(on) {
-  $("who").hidden = !on; $("main").hidden = $("rest").hidden = on;
+  $("setup").hidden = $("who").hidden = !on; $("setup").classList.remove("busy"); $("main").hidden = $("tabs").hidden = $("me").hidden = on;
   if (on) {
-    $("title").textContent = "Get your personal data deleted";
-    $("lead").textContent = "Enter the details companies need to find your record. That's all they'll get.";
-    for (const k of ["name", "email", "city", "state"]) $(k).value = me?.[k] || "";
-  } else draw();
+    $("hello").hidden = false; $("hello").textContent = me?.name ? "Your details" : "Get your personal data deleted";
+    $("intro").textContent = "Enter the details companies need to find your record. That's all they'll get.";
+    for (const k of FIELDS) $(k).value = kept.form?.[k] ?? me?.[k] ?? "";
+    kept.form = null; scrollTo(0, 0);
+  } else { draw(); view(); }
+}
+const FIELDS = ["name", "email", "city", "state"], VIEWS = ["home", "needs", "companies", "protect", "account"];
+let at = "";
+function view() {
+  const h = location.hash.slice(1), now = VIEWS.includes(h) ? h : "home";
+  for (const v of VIEWS) $("v-" + v).hidden = v !== now;
+  for (const a of $("tabs").children) if (a.hash === "#" + now) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  if (at !== now) scrollTo(0, 0);
+  at = now;
 }
 
 /* ---------- start ---------- */
 $("state").append(el("option", { value: "", textContent: "Choose" }), ...STATES.map(s => el("option", { value: s, textContent: s })));
-$("extras").append(...EXTRAS.map(([t, d, u, a]) => el("li", {}, el("span", {}, el("b", { textContent: t }), el("small", { textContent: d })), link(a, u))));
+$("extras").append(...EXTRAS.map(([t, d, u, a]) => el("li", { className: "item" }, el("span", {}, el("b", { textContent: t }), el("small", { textContent: d })), link(a, u))));
 $("who").onsubmit = async e => {
   e.preventDefault(); $("save").disabled = true;
   const clean = k => $(k).value.replace(/\s+/g, " ").trim(), next = { ...me, name: clean("name"), email: clean("email"), city: clean("city"), state: $("state").value };
-  try { await db.doc("app/me").set(next); me = next; edit(false); } catch { $("lead").textContent = "Couldn't save that. Try again."; }
+  try { await db.doc("app/me").set(next); me = next; edit(false); } catch { $("intro").textContent = "Couldn't save that. Try again."; }
   $("save").disabled = false;
 };
 $("blast").onclick = blast; $("stop").onclick = () => { stopped = true; say("say", "Stopping after this one."); };
-$("see").onclick = () => $("needs").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+$("see").onclick = () => { location.hash = "#needs"; }; $("hush").onclick = () => say("say", "");
+$("sheet").onclick = e => { if (e.target === $("sheet")) $("sheet").close(); }; addEventListener("hashchange", view);
 $("edit").onclick = () => edit(true); $("scan").onclick = scan; $("check").onclick = check; $("chase").onclick = chase;
-$("q").oninput = $("f").onchange = () => { shown = PAGE; drawList(); };
+$("q").oninput = () => { shown = PAGE; drawList(); };
+// An update reloads the page, so put back what was being typed.
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ q: $("q").value, show, form: $("who").hidden ? null : Object.fromEntries(FIELDS.map(k => [k, $(k).value])) }));
+hot?.ready?.(d => { kept = d || {}; if (kept.q) $("q").value = kept.q; if (SHOW[kept.show]) show = kept.show; if (loaded && kept.form) edit(true); });
 $("more").onclick = () => { shown += 60; drawList(); };
 addEventListener("claude:export", e => e.detail.setRows("#list", brokers.map(b => ({ Company: b.names.join(", "), Sites: b.sites.join(", "), Status: LABEL[st(b)] || "Not asked", Email: b.email, "Opt-out page": b.optout }))));
 
 (async () => {
-  try { brokers = await (await fetch("brokers.json")).json(); } catch { $("lead").textContent = "Couldn't load the company list. Reload the page."; return; }
-  draw();
+  try { brokers = await (await fetch("brokers.json")).json(); } catch { $("intro").textContent = "Couldn't load the company list. Close this and open it again."; return; }
+  const stuck = t => { $("setup").hidden = false; $("intro").textContent = t; };
   const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
   use("sample").then(x => { sample = x; }); use("comments").then(x => { comments = x; });
   const gotMcp = use("mcp").then(x => { mcp = x; });
   db = await use("db");
-  if (!db) { $("lead").textContent = "Open this page in Claude to use it. It needs your Claude account to save progress and send from your Gmail."; return; }
-  const slow = setTimeout(() => { if (!loaded) $("lead").textContent = "Still trying to reach your saved progress."; }, 10000);
+  if (!db) { stuck("Open this page in Claude to use it. It needs your Claude account to save progress and send from your Gmail."); return; }
+  const slow = setTimeout(() => { if (!loaded) stuck("Still trying to reach your saved progress."); }, 10000);
   let gotMe = false, gotReq = false, offs = [], lastOpen = 0;
   // Each time the page is opened or brought back: newest saved progress, then new replies.
   const autoCheck = async () => {
     await gotMcp;
     if (mcp && loaded && me && !running && !document.hidden && req.size && Date.now() - checked > AUTO) check();
   };
-  const ready = () => { if (gotMe && gotReq && !loaded) { loaded = true; clearTimeout(slow); edit(!(me?.name && me.city && me.state && me.email)); autoCheck(); } };
-  const dead = () => { clearTimeout(slow); $("lead").textContent = "Lost the connection to your saved progress. Close this and open it again."; $("blast").disabled = true; };
+  const ready = () => { if (gotMe && gotReq && !loaded) { loaded = true; clearTimeout(slow); edit(!(me?.name && me.city && me.state && me.email) || !!kept.form); autoCheck(); } };
+  const dead = () => { clearTimeout(slow); const t = "Lost the connection to your saved progress. Close this and open it again."; if (loaded) say("say", t); else stuck(t); $("blast").disabled = true; };
   const fill = (map, s) => { map.clear(); for (const d of s.docs) map.set(d.id, d.data()); };
   // Only trust snapshots the store has confirmed, so nobody is asked twice from a stale copy.
   const listen = () => {
