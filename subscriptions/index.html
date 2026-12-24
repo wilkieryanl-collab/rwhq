@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Subscription cutter</title>
-<meta name="claude:search" content="A personal subscription tracker and canceller. Shows every recurring charge as a block sized by monthly cost, marks what to cancel and why, groups services that overlap, and opens each vendor's cancel page in one click. Checks Gmail for new charges, price rises and cancellation confirmations, and imports card statements. Pale ice background with hot pink cancel buttons. Also known as a subscription manager or recurring bill tracker.">
+<meta name="claude:search" content="A personal subscription tracker and canceller. Shows every recurring charge as a block sized by monthly cost, marks what to cancel and why, groups services that overlap, and opens each vendor's cancel page in one click. Buttons hand a to-do or a cancellation to Claude. Checks Gmail for new charges, price rises and cancellation confirmations, and imports card statements. Pale ice background with hot pink cancel buttons. Also known as a subscription manager or recurring bill tracker.">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -58,7 +58,7 @@ form .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}for
 .cand{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;font-size:15px;font-weight:400;border-top:1px solid var(--line);padding:8px 0}.cand input{min-height:22px;width:22px}
 #toast{position:fixed;left:50%;bottom:20px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 8px 8px 16px;display:flex;gap:8px;align-items:center;max-width:calc(100vw - 24px);z-index:5}#toast button{border-color:var(--bg);color:var(--bg);min-height:36px}
 [hidden]{display:none!important}
-@media(max-width:600px){.tools{grid-template-columns:1fr 1fr}.tools input{grid-column:1/-1}.row{padding:14px}.row .acts .btn,.row .acts button:not(.plain){flex:1}.item{gap:10px}.item button{padding-inline:2px}.dates{grid-template-columns:1fr 1fr;gap:14px 10px}}
+@media(max-width:600px){.tools{grid-template-columns:1fr 1fr}.tools input{grid-column:1/-1}.row{padding:14px}.row .acts .btn,.row .acts button:not(.plain){flex:1}.row .acts button.go{flex:1 0 100%}#guide .go,#f-ask{width:100%}.item{gap:10px}.item button{padding-inline:2px}.dates{grid-template-columns:1fr 1fr;gap:14px 10px}}
 </style>
 </head>
 <body>
@@ -93,7 +93,7 @@ form .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}for
   <label>Verdict<select id="f-verdict"><option value="keep">Keep</option><option value="check">Your call</option><option value="cut">Cancel</option></select></label>
   <label>Category<input id="f-cat" maxlength="40"></label><label>Billed through<input id="f-via" maxlength="60"></label>
   <label class="wide">Cancel page link<input id="f-url" type="url" placeholder="https://"></label></div>
-  <div class="acts"><button class="solid" type="submit">Save</button><button type="button" id="f-close">Close</button><button type="button" class="plain" id="f-del">Remove from list</button></div></form></dialog>
+  <div class="acts"><button class="solid" type="submit">Save</button><button type="button" id="f-close">Close</button><button type="button" class="go" id="f-ask" hidden>Have Claude cancel it</button><button type="button" class="plain" id="f-del">Remove from list</button></div></form></dialog>
 <dialog id="impd"><h2>Repeating charges found</h2><p class="soft small" id="impnote" style="margin:8px 0"></p><div id="cands"></div><div class="acts" style="margin-top:16px"><button class="solid" id="impadd">Add ticked</button><button id="impclose">Close</button></div></dialog>
 <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
 <script src="app.js"></script>

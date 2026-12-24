@@ -55,7 +55,7 @@ const vendor = s => VENDORS.find(v => v[0].test(s.via || '') && /play|apple|amaz
 const cancelLink = s => /^https:\/\//.test(s.cancelUrl || '') ? s.cancelUrl : vendor(s)?.[1] || 'https://www.google.com/search?q=' + encodeURIComponent('how to cancel ' + s.name + ' subscription');
 const cancelSteps = s => s.cancelSteps?.length ? s.cancelSteps : s.cancelUrl ? [] : vendor(s)?.[2] || ['No saved cancel page for this one, so this opens a search for it'];
 
-let subs = [], groups = [], guides = [], meta = {}, col = null, mcp = null, sample = null, loaded = false, busy = false, editing = null, cands = [];
+let subs = [], groups = [], guides = [], meta = {}, col = null, mcp = null, sample = null, talk = null, reach = '', sending = '', loaded = false, busy = false, editing = null, cands = [];
 const opened = new Set(), more = new Set();
 const monthly = s => (s.price ?? 0) * (PER[s.cycle] ?? 1);
 const live = s => s.status !== 'cancelled' && s.status !== 'ending' && s.status !== 'unsure'; // unsure: seen once, not proven current, never counted
@@ -99,17 +99,17 @@ const mail = e => /^[0-9a-f]{10,20}$/.test(e.id || '') ? `<li><a target="_blank"
 const details = s => `<details class="full" data-d="${esc(s.id)}" ${opened.has(s.id) ? 'open' : ''}><summary>How to cancel, and the proof</summary>
   ${cancelSteps(s).length ? `<ol>${cancelSteps(s).map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}${s.cancelNote ? `<p class="small">${esc(s.cancelNote)}</p>` : ''}
   ${s.evidence?.length ? `<ul>${s.evidence.slice(-5).map(mail).join('')}</ul>` : '<p class="small soft">No email on file for this one.</p>'}</details>`;
-const cancelBtn = (s, t = 'Cancel it') => `<a class="btn go" target="_blank" rel="noopener" data-a="cancel" data-id="${esc(s.id)}" href="${esc(cancelLink(s))}">${t}</a>`;
+const cancelBtn = (s, t = canCancel(s) || s.asked ? 'Cancel it myself' : 'Cancel it') => `<a class="btn ${canCancel(s) || s.asked ? '' : 'go'}" target="_blank" rel="noopener" data-a="cancel" data-id="${esc(s.id)}" href="${esc(cancelLink(s))}">${t}</a>`;
 const act = (a, s, t, c = '') => `<button class="${c}" data-a="${a}" data-id="${esc(s.id)}">${t}</button>`;
 const rise = s => s.priceWas && s.price > s.priceWas ? `<p class="full small warn">Went up from ${money(s.priceWas)} to ${money(s.price)}</p>` : '';
 const row = s => `<article class="row" id="r-${esc(s.id)}"><div><h3>${esc(s.name)}${s.isNew ? '<span class="tag">New</span>' : ''}</h3><p class="soft small">${facts(s)}</p></div>${price(s)}
-  ${s.why ? `<p class="full why">${esc(s.why)}</p>` : ''}${rise(s)}<p class="full small">${due(s)}</p>
-  <div class="full acts">${cancelBtn(s)}${act('keep', s, 'Keep it')}${act('edit', s, 'Edit', 'plain')}</div>${details(s)}</article>`;
+  ${s.why ? `<p class="full why">${esc(s.why)}</p>` : ''}${rise(s)}<p class="full small">${due(s)}</p>${handed(s)}
+  <div class="full acts">${handBtn(s)}${cancelBtn(s)}${s.asked ? act('unask', s, "Don't cancel it") : act('keep', s, 'Keep it')}${act('edit', s, 'Edit', 'plain')}</div>${details(s)}</article>`;
 const maybe = s => `<article class="row" id="r-${esc(s.id)}"><div><h3>${esc(s.name)}</h3><p class="soft small">${facts(s)}</p></div>${price(s)}
   ${s.why ? `<p class="full why">${esc(s.why)}</p>` : ''}<div class="full acts">${act('yes', s, 'Still paying')}${act('no', s, 'Not any more')}${cancelBtn(s, 'Look it up')}</div></article>`;
 const doing = s => `<article class="row" id="r-${esc(s.id)}"><div><h3>${esc(s.name)}</h3><p class="soft small">${s.zombie ? '<span class="warn">Charged again after you cancelled</span>' : 'Cancel page opened ' + esc(nice(s.cancelledAt))}</p></div>${price(s)}
-  <div class="full step">${cancelSteps(s).length ? `<ol style="margin:0;padding-inline-start:20px">${cancelSteps(s).map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : `<p>Finish on ${esc(s.name)}'s page.</p>`}${s.cancelNote ? `<p class="small" style="margin-top:6px">${esc(s.cancelNote)}</p>` : ''}</div>
-  <div class="full acts">${act('done', s, "It's cancelled", 'solid')}<a class="btn" target="_blank" rel="noopener" href="${esc(cancelLink(s))}">Open page again</a>${act('undo', s, 'Not cancelling', 'plain')}</div></article>`;
+  <div class="full step">${cancelSteps(s).length ? `<ol style="margin:0;padding-inline-start:20px">${cancelSteps(s).map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : `<p>Finish on ${esc(s.name)}'s page.</p>`}${s.cancelNote ? `<p class="small" style="margin-top:6px">${esc(s.cancelNote)}</p>` : ''}</div>${handed(s)}
+  <div class="full acts">${act('done', s, "It's cancelled", 'solid')}${handBtn(s)}<a class="btn" target="_blank" rel="noopener" href="${esc(cancelLink(s))}">Open page again</a>${act('undo', s, 'Not cancelling', 'plain')}</div></article>`;
 
 function squares(items, x, y, w, h, out = []) { // split the list into two halves of near-equal cost, along the longer side
   if (items.length === 1) { out.push({ s: items[0], x, y, w, h }); return out; }
@@ -135,12 +135,44 @@ const put = (id, l, f, cap = 1e3) => {
 };
 // One thing at a time: only the current step of the first open guide is shown.
 const openGuides = () => guides.filter(g => !g.doneAt && g.steps?.length).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+// Steps marked self need the person's own hands, so they never offer to hand over.
+const asked = (g, n) => g.asked?.step === n ? g.asked : null;
+const canAsk = (g, st, n) => talk && reach === 'available' && !st.self && !asked(g, n);
+function hand(g, st, n) {
+  const a = asked(g, n);
+  if (a) return `<div class="step" style="margin-top:16px"><p><strong>You asked Claude to do this</strong>, ${esc(when(a.at))}.</p><p class="small" style="margin-top:4px">${esc(a.note || 'Updates will show here.')}</p><button class="plain" data-g="unask">I'll do it myself</button></div>`;
+  if (canAsk(g, st, n)) return `<div style="margin-top:16px"><button class="btn go" data-g="ask" ${sending ? 'disabled' : ''}>${sending === g.id ? 'Sending' : 'Have Claude do this'}</button></div>`;
+  return talk && !st.self && reach === 'no_session' ? '<p class="soft small" style="margin-top:12px">Claude can\'t be reached from here right now, so this one is yours for the moment.</p>' : '';
+}
+async function checkReach() { if (!talk) return; reach = await talk.canSendToClaude().catch(() => 'off'); if (!sending) render(); }
+const when = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Posts the request as a comment to Claude. Resolves true only when it was really sent.
+async function tellClaude(key, el, text) {
+  if (sending) return false; sending = key;
+  try { const anchor = await talk.anchorFor(el); render(); await talk.sendToClaude({ anchor, text }); sending = ''; return true; }
+  catch (e) {
+    sending = ''; render(); checkReach();
+    toast(e?.code === 'consent_required' ? 'Not sent. Allow this page to comment for you, then try again.' : /unavailable|limit/.test(e?.code) ? 'Claude could not be reached, so nothing was sent.' : 'I could not confirm that was sent. Check the comments before trying again.'); return false;
+  }
+}
+async function askClaude(g, n) {
+  const st = g.steps[n];
+  if (await tellClaude(g.id, $('guide'), `Please do this for me. To-do: "${g.title}", step ${n + 1} of ${g.steps.length} (${g.id}).\n\n${st.text}${st.note ? '\n' + st.note : ''}${st.url ? '\n' + st.url : ''}\n\nDo only this step. Tell me if you need me for a password or a code.`)) await saveGuide(g, { asked: { step: n, at: new Date().toISOString() } });
+}
+async function askCancel(s) {
+  const el = $('r-' + s.id) || $('i-' + s.id) || $('all-s');
+  if (await tellClaude(s.id, el, `Please cancel this subscription for me: ${s.name}${s.plan ? ', ' + s.plan : ''} (${s.id}).\n\n${s.price == null ? 'Price unknown' : money(s.price) + ' ' + (UNIT[s.cycle] || '')}${s.via ? ', billed through ' + s.via : ''}\nCancel page: ${cancelLink(s)}${s.cancelNote ? '\nNote: ' + s.cancelNote : ''}\n\nCancel only this one, and turn down any offers to stay. Check with me before the last click if I would lose credits, saved data or another service, or have to pay a fee. Tell me if you need me for a password or a code, then tell me the date it ends.`))
+    change(s, { asked: { at: new Date().toISOString() }, isNew: false }, `Sent to Claude: cancel ${s.name}.`);
+}
+const canCancel = s => talk && reach === 'available' && !s.asked && s.status !== 'cancelled';
+const handBtn = s => canCancel(s) ? `<button class="go" data-a="ask" data-id="${esc(s.id)}" ${sending ? 'disabled' : ''}>${sending === s.id ? 'Sending' : 'Have Claude cancel it'}</button>` : '';
+const handed = s => s.asked ? `<div class="full step"><p><strong>You asked Claude to cancel this</strong>, ${esc(when(s.asked.at))}.</p><p class="small" style="margin-top:4px">${esc(s.asked.note || 'It still counts in your total until the cancellation is confirmed.')}</p></div>` : '';
 function drawGuide() {
   const l = openGuides(), g = l[0], el = $('guide'); el.hidden = !g; if (!g) return;
   const n = Math.min(g.at || 0, g.steps.length - 1), st = g.steps[n], last = n === g.steps.length - 1;
   el.innerHTML = `<p class="soft small">Do this next: step ${n + 1} of ${g.steps.length}${l.length > 1 ? `, then ${l.length - 1} more to-do${l.length > 2 ? 's' : ''}` : ''}</p><h2 style="margin:4px 0 10px">${esc(g.title)}</h2>
     <p style="max-width:62ch;font-size:18px">${esc(st.text)}</p>${st.note ? `<p class="soft small" style="max-width:68ch;margin-top:6px">${esc(st.note)}</p>` : ''}
-    <div class="acts" style="margin-top:16px">${/^https:\/\//.test(st.url || '') ? `<a class="btn go" target="_blank" rel="noopener" href="${esc(st.url)}">${esc(st.link || 'Open the page')}</a>` : ''}<button class="solid" data-g="next">${last ? 'Done, finish' : 'Done, next step'}</button>${n ? '<button data-g="back">Back</button>' : ''}${l.length > 1 ? '<button class="plain" data-g="later">Do this later</button>' : ''}</div>`;
+    ${hand(g, st, n)}<div class="acts" style="margin-top:16px">${/^https:\/\//.test(st.url || '') ? `<a class="btn go" target="_blank" rel="noopener" href="${esc(st.url)}">${esc(st.link || 'Open the page')}</a>` : ''}<button class="${canAsk(g, st, n) ? '' : 'solid'}" data-g="next">${last ? 'Done, finish' : 'Done, next step'}</button>${n ? '<button data-g="back">Back</button>' : ''}${l.length > 1 ? '<button class="plain" data-g="later">Do this later</button>' : ''}</div>`;
 }
 async function saveGuide(g, data, msg) {
   const old = Object.fromEntries(Object.keys(data).map(k => [k, g[k] ?? null]));
@@ -151,6 +183,8 @@ async function saveGuide(g, data, msg) {
 $('guide').addEventListener('click', e => {
   const a = e.target.closest('[data-g]')?.dataset.g, g = openGuides()[0]; if (!a || !g) return;
   const n = Math.min(g.at || 0, g.steps.length - 1);
+  if (a === 'ask') askClaude(g, n);
+  if (a === 'unask') saveGuide(g, { asked: null }, 'Marked as yours. If Claude already started, tell it to stop in the chat.');
   if (a === 'back') saveGuide(g, { at: n - 1 });
   if (a === 'later') saveGuide(g, { order: Math.max(...openGuides().map(x => x.order ?? 99)) + 1 }, `${g.title}: moved to the end.`);
   if (a === 'next') n < g.steps.length - 1 ? saveGuide(g, { at: n + 1 }) : saveGuide(g, { doneAt: iso() }, `${g.title}: finished.`);
@@ -184,7 +218,7 @@ function drawAll() {
   const q = $('q').value.trim().toLowerCase(), show = $('show').value, sort = $('sort').value;
   const l = subs.filter(s => (show === 'all' || (show === 'on' ? live(s) : show === 'maybe' ? s.status === 'unsure' : !live(s) && s.status !== 'unsure')) && (!q || [s.name, s.plan, s.cat, s.via, s.card].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'next' ? (nextOf(a) || '9').localeCompare(nextOf(b) || '9') : monthly(b) - monthly(a));
-  $('all').innerHTML = l.map(s => `<div class="item" id="i-${esc(s.id)}"><i class="${live(s) ? 'v-' + verdict(s) : ''}" ${live(s) ? '' : 'style="border:2px solid var(--soft)"'}></i><div><strong>${esc(s.name)}</strong><br><span class="soft small">${live(s) ? facts(s) || 'No details yet' : (s.status === 'unsure' ? 'Not sure this is still billing' : s.confirmed ? 'Cancelled, confirmed by email' : 'Cancelled') + (isDate(s.endsOn) && daysTo(s.endsOn) >= 0 ? `, works until ${nice(s.endsOn)}` : '')}</span></div><span class="amt">${s.price == null ? '?' : money(s.price)}<br><span class="soft small" style="font-weight:400">${s.price == null ? 'unknown' : UNIT[s.cycle] || ''}</span></span><button class="plain" data-a="edit" data-id="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">Edit</button></div>`).join('') || '<p class="soft">Nothing matches.</p>';
+  $('all').innerHTML = l.map(s => `<div class="item" id="i-${esc(s.id)}"><i class="${live(s) ? 'v-' + verdict(s) : ''}" ${live(s) ? '' : 'style="border:2px solid var(--soft)"'}></i><div><strong>${esc(s.name)}</strong><br><span class="soft small">${live(s) ? (s.asked ? 'Asked Claude to cancel this' : facts(s) || 'No details yet') : (s.status === 'unsure' ? 'Not sure this is still billing' : s.confirmed ? 'Cancelled, confirmed by email' : 'Cancelled') + (isDate(s.endsOn) && daysTo(s.endsOn) >= 0 ? `, works until ${nice(s.endsOn)}` : '')}</span></div><span class="amt">${s.price == null ? '?' : money(s.price)}<br><span class="soft small" style="font-weight:400">${s.price == null ? 'unknown' : UNIT[s.cycle] || ''}</span></span><button class="plain" data-a="edit" data-id="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">Edit</button></div>`).join('') || '<p class="soft">Nothing matches.</p>';
 }
 
 /* ---------- actions ---------- */
@@ -196,6 +230,8 @@ document.addEventListener('click', e => {
   const a = b.dataset.a;
   // The link itself opens the vendor's page; redraw afterwards so the click is not lost.
   if (a === 'cancel') s.status !== 'unsure' && setTimeout(() => change(s, { status: 'cancelling', cancelledAt: iso(), isNew: false }, `${s.name}: finish on their page, then confirm here.`));
+  if (a === 'ask') askCancel(s);
+  if (a === 'unask') change(s, { asked: null }, `Removed the mark on ${s.name}. If Claude already started, tell it to stop in the chat.`);
   if (a === 'done') change(s, { status: 'cancelled', savedHere: true, zombie: false, cancelledAt: iso() }, `${s.name} cancelled. That is ${money(monthly(s) * 12, 0)} a year back.`);
   if (a === 'undo') change(s, { status: 'active', cancelledAt: null, zombie: false }, `${s.name} is back on the list.`);
   if (a === 'yes') change(s, { status: 'active' }, `${s.name} now counts towards your total.`);
@@ -211,7 +247,7 @@ const FIELDS = ['name', 'price', 'cycle', 'next', 'verdict', 'cat', 'via'];
 function edit(s) {
   editing = s?.id || ''; $('edh').textContent = s ? 'Edit ' + s.name : 'Add a subscription';
   FIELDS.forEach(k => $('f-' + k).value = s?.[k] ?? { cycle: 'monthly', verdict: 'keep' }[k] ?? '');
-  $('f-url').value = s?.cancelUrl || ''; $('f-del').hidden = !s; $('ed').showModal();
+  $('f-url').value = s?.cancelUrl || ''; $('f-del').hidden = !s; $('f-ask').hidden = !s || !canCancel(s); $('ed').showModal();
 }
 $('add').onclick = () => edit(); $('f-close').onclick = () => $('ed').close();
 $('ed').addEventListener('close', () => editing = null);
@@ -222,6 +258,7 @@ $('form').addEventListener('submit', async e => {
   if (editing) patch(editing, v); else await create({ ...v, added: 'you' });
   $('ed').close();
 });
+$('f-ask').onclick = () => { const s = subs.find(x => x.id === editing); $('ed').close(); if (s) askCancel(s); };
 $('f-del').onclick = async () => {
   const s = subs.find(x => x.id === editing); $('ed').close(); if (!s) return;
   const { id, ...data } = s; subs = subs.filter(x => x.id !== id); render();
@@ -301,7 +338,7 @@ async function apply(ev, m) {
     if (ev.event === 'charge' && s.status === 'unsure') d.status = 'active';
     if (ev.event === 'charge' && m.date > (s.last || '')) d.last = m.date;
     // A receipt dated after the cancellation means it did not stick.
-    if (ev.event === 'charge' && s.status !== 'unsure' && !live(s) && s.cancelledAt && m.date > s.cancelledAt) Object.assign(d, { status: 'cancelling', zombie: true });
+    if (ev.event === 'charge' && s.status !== 'unsure' && !live(s) && s.cancelledAt && m.date > s.cancelledAt) Object.assign(d, { status: 'cancelling', zombie: true, asked: null });
   }
   await patch(s.id, d); return true;
 }
@@ -372,7 +409,7 @@ function resume(d) {
   const home = !window.claude?.use; if (home) $('scan').hidden = true; // served from the owner's own computer: no Gmail connector there
   const use = n => home ? null : claude.use(n).catch(() => null);
   const fail = t => { if (!loaded) { $('finding').textContent = t; $('map').hidden = $('key').hidden = true; } };
-  use('mcp')?.then(x => mcp = x); use('sample')?.then(x => sample = x);
+  use('mcp')?.then(x => mcp = x); use('sample')?.then(x => sample = x); use('comments')?.then(x => { talk = x; checkReach(); });
   const slow = setTimeout(() => fail('Still reaching your saved list'), 10000);
   const [db, user] = await Promise.all([use('db'), use('user')]), id = await user?.id();
   if (!home && (!db || !id)) { clearTimeout(slow); return fail('Open this in Claude, signed in, to see your list'); }
@@ -391,7 +428,7 @@ function resume(d) {
     }, () => { clearTimeout(slow); clearTimeout(late); loaded ? fresh('Could not refresh. This is the last list I had.') : fail('Your saved list could not be reached. Reopen the page to try again.'); });
   };
   listen();
-  document.addEventListener('visibilitychange', () => document.hidden || listen());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); checkReach(); } });
   addEventListener('pageshow', e => e.persisted && listen()); addEventListener('online', listen);
 })();
 }
