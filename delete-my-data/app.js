@@ -113,7 +113,7 @@ async function send(queue, { chase = false, listing = "", again = false } = {}) 
       try {
         const r = await mcp.callTool("Gmail", "send_message", { to: [b.email], subject: m.subject, body: m.body, ...(chase && before?.thread ? { replyThreadId: before.thread } : {}) });
         let p = r?.payload; if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {}; } }
-        await write(b, { state: "sent", at: Date.now(), thread: p?.threadId || before?.thread || "", asks: (before?.asks || 0) + 1, note: "", form: "", bounced: false, ask: "", reply: null, own: false, help: 0 });
+        await write(b, { state: "sent", at: Date.now(), thread: p?.threadId || before?.thread || "", asks: (before?.asks || 0) + 1, note: "", form: "", bounced: false, ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0 });
         ok++; streak = [];
       } catch (e) {
         if (NEVER_RAN.has(e?.code)) {
@@ -300,7 +300,7 @@ async function check() {
     }
     for (const [b, { at, ...hit }] of best) {
       // "We got your email" must not hide an earlier "please use our form".
-      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, help: 0 });
+      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0 });
     }
     const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
     say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
@@ -350,22 +350,29 @@ function wants(b) {
   if (st(b) === "failed") return "Gmail couldn't send this one.";
   return (safeUrl(r.form) ? "They only take requests on their own form." : "They answered and want something more.") + (r.note ? ` They wrote: "${r.note}"` : "");
 }
+// pick is "do" or "skip". Whatever it says gets the main button. phone: the job is a setting on their phone, not a form.
 function needRow(b) {
-  const r = req.get(b.id), acts = el("div", { className: "acts" }), more = el("div", { className: "row" }), mine = withClaude(b), form = safeUrl(r.form) || (r.mail && !r.bounced && !r.own ? "" : safeUrl(b.optout));
+  const r = req.get(b.id), acts = el("div", { className: "acts" }), more = el("div", { className: "row" }), mine = withClaude(b), skip = r.pick === "skip", form = safeUrl(r.form) || (r.mail && !r.bounced && !r.own ? "" : safeUrl(b.optout));
   const small = (textContent, onclick) => more.append(el("button", { className: "quiet", textContent, onclick }));
+  const main = (textContent, onclick, disabled = false) => acts.append(el("button", { className: skip ? "" : "go", textContent, disabled, onclick }));
+  if (skip) acts.append(el("button", { className: "go", textContent: "Skip it", onclick: () => mark(b, "skipped") }));
   if (mine) small("Take it back", () => write(b, { help: 0 }).then(() => { say("needsay", ""); draw(); }, oops));
   else {
     // own: it wants something private, so it is never handed over
-    if (r.reply?.to) acts.append(el("button", { className: "go", textContent: "Answer them", onclick: () => answer(b) }));
-    else if (st(b) === "failed" && !r.bounced) acts.append(el("button", { className: "go", textContent: "Try again", disabled: running, onclick: () => one(b) }));
-    else if (!r.own) acts.append(el("button", { className: "go", textContent: "Let Claude do it", onclick: e => hand([b], e.currentTarget) }));
-    if (form) acts.append(link("Do it myself", form));
+    if (r.phone) main("I've done it", () => mark(b, "done"));
+    else if (r.reply?.to) main("Answer them", () => answer(b));
+    else if (st(b) === "failed" && !r.bounced) main("Try again", () => one(b), running);
+    else if (!r.own && !skip) main("Let Claude do it", e => hand([b], e.currentTarget));
+    if (form && !r.phone && !(r.reply?.to && !r.form)) acts.append(link(skip ? "Do it anyway" : "Do it myself", form, r.own && !skip && !r.reply?.to ? "btn go" : "btn"));
     if (safeUrl(r.mail)) more.append(link("Open email", r.mail, "btn quiet"));
   }
-  small("Done", () => mark(b, "done"));
-  if (!mine) small("Skip", () => mark(b, "skipped"));
+  if (!r.phone || mine) small("Done", () => mark(b, "done"));
+  if (!mine && !skip) small("Skip", () => mark(b, "skipped"));
   acts.append(more);
-  return el("li", { className: "need" }, el("div", {}, el("h3", { textContent: b.names[0] }), el("small", { textContent: b.sites.slice(0, 2).join(", ") }), el("p", { textContent: wants(b) })), acts);
+  const why = (k, v) => v ? [el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }))] : [];
+  return el("li", { className: "need" }, el("div", {}, el("h3", { textContent: b.names[0] }), el("small", { textContent: b.sites.slice(0, 2).join(", ") }),
+    ...(["do", "skip"].includes(r.pick) ? [el("p", { className: "pick" }, "Claude's pick: ", el("b", { textContent: skip ? "Skip" : "Do it" }))] : []), el("p", { textContent: wants(b) }),
+    ...(r.risk || r.payoff ? [el("dl", { className: "why" }, ...why("Risk", r.risk), ...why("Payoff", r.payoff))] : [])), acts);
 }
 const oops = () => say("needsay", "Couldn't save that. Try again.");
 // Hands companies to the Claude chat that looks after this page, as a comment on it.
@@ -400,11 +407,11 @@ async function answer(b) {
   say("needsay", "Sending.");
   try { await mcp.callTool("Gmail", "send_message", { to: [q.to], subject: `Re: ${letter(b).subject}`, body: body(), replyThreadId: r.thread }); }
   catch (e) { say("needsay", NEVER_RAN.has(e?.code) || e?.code === "tool_error" ? why(e) : "Lost touch with Gmail. Check your Sent mail before trying again."); return; }
-  try { await write(b, { state: "sent", at: Date.now(), ask: "", reply: null, own: false, help: 0, note: "You answered their question." }); say("needsay", `${b.names[0]} has your answer.`); } catch { oops(); }
+  try { await write(b, { state: "sent", at: Date.now(), ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0, note: "You answered their question." }); say("needsay", `${b.names[0]} has your answer.`); } catch { oops(); }
   draw();
 }
 function drawNeeds() {
-  const all = brokers.filter(needy), yours = all.filter(b => !withClaude(b)), theirs = all.filter(withClaude), easy = yours.filter(b => !req.get(b.id).reply && !req.get(b.id).own && !(st(b) === "failed" && !req.get(b.id).bounced));
+  const all = brokers.filter(needy), yours = all.filter(b => !withClaude(b)), theirs = all.filter(withClaude), easy = yours.filter(b => !req.get(b.id).reply && !req.get(b.id).own && req.get(b.id).pick !== "skip" && !(st(b) === "failed" && !req.get(b.id).bounced));
   $("needh").textContent = yours.length ? `${plural(yours.length, "company needs", "companies need")} you` : "You're all caught up";
   $("neednote").hidden = !yours.length;
   $("needlist").replaceChildren(...(yours.length ? yours.map(needRow) : [el("li", { className: "empty" }, "If a company wants something from you, it shows up here.")]));
