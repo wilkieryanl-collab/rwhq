@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id);
-const AUTO = 15 * 6e4, DAILY = 100, GAP = 2500, CHASE_DAYS = 45, DAY = 864e5, PAGE = 30;
+const AUTO = 15 * 6e4, DAILY = 250, GAP = 2500, CHASE_DAYS = 45, DAY = 864e5, PAGE = 30;
 const STATES = "Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,District of Columbia,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming".split(",");
 // General consumer privacy laws in force, December 2026.
 const LAW = new Set("California,Virginia,Colorado,Connecticut,Utah,Texas,Oregon,Montana,Iowa,Delaware,New Hampshire,Nebraska,New Jersey,Tennessee,Minnesota,Maryland,Indiana,Kentucky,Rhode Island".split(","));
@@ -50,6 +50,7 @@ const isNew = b => !b.form && st(b) === "new";
 const inFlight = b => ["sent", "sending", "unsure", "replied", "need", "skipped"].includes(st(b));
 const needy = b => ["need", "failed"].includes(st(b)), withClaude = b => needy(b) && !!req.get(b.id).help;
 const sentToday = () => [...req.values()].filter(r => r.at && Date.now() - r.at < DAY).length;
+const nextRoom = () => Math.min(...[...req.values()].filter(r => r.at && Date.now() - r.at < DAY).map(r => r.at)) + DAY;
 const late = b => ["sent"].includes(st(b)) && Date.now() - (req.get(b.id).at || 0) > CHASE_DAYS * DAY;
 
 function letter(b, listing, chase) {
@@ -221,13 +222,18 @@ const own = s => { const t = String(s || "").replace(/<(style|title|script)\b[\s
 const sentences = t => t.replace(/<?https?:\/\/[^\s<>]+>?/g, " (link) ").split(/(?<=[.!?])\s+|\u2029/).map(x => x.trim()).filter(Boolean);
 const BLOCKED = /\b(not|cannot|can't|don't|unable to|no longer)\b.{0,50}\b(process|processed|accept|accepted|monitored|handle|handled|exercise|made through)\b/i;
 const TODO = /\b(submit|submitted|resubmit|complete|fill|use|using|visit|follow)\b.{0,140}(\bforms?\b|webform|portal|link below|opt.?out|self-service|instructions|\(link\))|requests? (must|can|should|may) be (submitted|made)|please (\w+ )?(forward|resubmit|verify|confirm)|respond to this email with|click (here|the (link|button))/i;
-const NOT_YET = /\bif (we|further|additional|it|your)\b|\bwe (may|might)\b|no further action|for more information|to learn more|privacy policy at|can be found in|future requests|help center|frequently asked|^.{0,20}if you have submitted/i;
+const NOT_YET = /\bif (we|further|additional|it|your)\b|\bwe (may|might)\b|no further action|may also be (submitted|made)|for more information|to learn more|privacy policy at|can be found in|future requests|help center|frequently asked|^.{0,20}if you have submitted/i;
 const GONE = /\b(have|has|was|were) (been )?(processed|completed|fulfilled) your (deletion|delete|removal|erasure|request to (delete|erase|remove|opt[- ]out))|\b(we|we've) (completed|fulfilled|processed) your (deletion |removal |opt-out )?request to (delete|erase|remove|opt[- ]out)|\byour (deletion |removal |opt-out )?request( to [\w -]{3,30})? (has|have) been (processed and )?(completed|fulfilled)|\b(has|have) been (successfully |permanently )?(deleted|removed|suppressed|erased|redacted|opted out)|\b(we|was|were) (deleted|removed|erased)\b|\b(no|not any) (matching )?(records?|data|information|profile)( \w+){0,3} (found|matching|about you|on you)|(unable to|did not|didn't|could not|couldn't) (locate|find)/i;
 const LINK = /\b(verify|confirm)\b.{0,60}\b(email|owner|identity|request)\b/i; // a link to click, which anything they send afterwards makes old news
+const IDLE = /\bno (further |additional )?action (is )?(required|necessary|needed)/i;
+// Ad companies that hold no names, only a phone's advertising ID. An iPhone never shows that ID, and has none once tracking is off.
+const ADID = /\b(only|must|without|necessary|need)\b.{0,120}\b(advertising id|maid\b|device id)|\b(advertising id\w*|maid|device id)\b.{0,60}\b(necessary|required)/i;
+const ADS = { own: true, pick: "skip", ask: "They don't know you by name, only by your phone's ad ID, which an iPhone doesn't show you.", risk: "Low, but you'd be tying your name to that ID.", payoff: "Low. On an iPhone, turning off Allow Apps to Request to Track (Settings, Privacy & Security, Tracking) removes the ID for every app at once." };
 function judge(from, t) {
   if (DAEMON.test(from)) return "failed";
   const all = sentences(t);
-  if (all.some(x => BLOCKED.test(x) || (TODO.test(x) && !NOT_YET.test(x)))) return "need";
+  const idle = all.some(x => IDLE.test(x));
+  if (all.some(x => (BLOCKED.test(x) && !idle) || (TODO.test(x) && !NOT_YET.test(x)))) return "need";
   if (all.some(x => GONE.test(x) && !/\b(if|once|when|whether|after|until|may|confirm that)\b/i.test(x))) return "done";
   return "replied";
 }
@@ -294,13 +300,14 @@ async function check() {
         const words = own(raw), state = judge(from, words), at = Date.parse(m.date), old = best.get(b);
         const hit = { state, at, bounced, note: bounced ? `${b.email} doesn't take email any more.` : noteFrom(words, state), mail: safeUrl(t.viewUrl || m.viewUrl), form: formIn(b, from, raw) };
         hit.link = state === "need" && LINK.test(hit.note);
+        hit.ads = state === "need" && sentences(words).some(x => ADID.test(x));
         if (old && hit.link && old.at > at) continue;
         if (!old || (old.link && at > old.at) || RANK[state] > RANK[old.state] || (state === old.state && at > old.at)) best.set(b, { ...hit, at: Math.max(at, old?.at || 0) }); else old.at = Math.max(at, old.at);
       }
     }
     for (const [b, { at, ...hit }] of best) {
       // "We got your email" must not hide an earlier "please use our form".
-      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0 });
+      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0, ...(hit.ads ? ADS : {}) });
     }
     const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
     say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
@@ -450,7 +457,7 @@ function draw() {
   $("lead").textContent = !left ? "Every company has been asked. Now it's their turn." : asked ? `${left} to go, up to ${DAILY} a day so Gmail doesn't block you.`
     : `One tap emails a deletion request to each one from your Gmail, ${DAILY} a day so Gmail doesn't block you.` + (LAW.has(me.state) ? "" : ` ${me.state} has no general privacy law that forces them to agree, though many delete for anyone who asks.`);
   if (me.state === "California") $("lead").append(" You also have a faster way: ", el("a", { href: "https://privacy.ca.gov/drop/", target: "_blank", rel: "noopener noreferrer", style: "color:#fff", textContent: "the state's DROP tool" }), " asks every registered broker at once.");
-  $("blast").textContent = running ? "Sending" : left && !n ? "More tomorrow" : left ? `Delete me from ${asked ? "the next" : "the first"} ${n}` : "Everyone's been asked";
+  $("blast").textContent = running ? "Sending" : left && !n ? `More from ${clock(nextRoom())}` : left ? `Delete me from ${asked ? "the next" : "the first"} ${n}` : "Everyone's been asked";
   $("blast").disabled = running || !n; $("stop").hidden = !running; $("hush").hidden = running; $("edit").disabled = running;
   $("see").hidden = !need; $("see").textContent = `See the ${need === 1 ? "one" : need} that ${need === 1 ? "needs" : "need"} you`;
   const stat = (n, name, go, cls = "") => el("button", { className: cls, onclick: go }, el("b", { textContent: n }), name), list = k => () => { pick(k); location.hash = "#companies"; };
