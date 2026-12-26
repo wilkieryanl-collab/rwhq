@@ -307,7 +307,7 @@ async function check() {
     }
     for (const [b, { at, ...hit }] of best) {
       // "We got your email" must not hide an earlier "please use our form".
-      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0, ...(hit.ads ? ADS : {}) });
+      if (hit.state === "replied" && ["need", "failed"].includes(st(b)) && !req.get(b.id).link || settled(req.get(b.id), hit)) await write(b, { seen: at }); else await write(b, { ...hit, seen: at, ask: "", reply: null, own: false, pick: "", risk: "", payoff: "", phone: false, help: 0, ...(hit.ads ? ADS : {}) });
     }
     const n = best.size, need = [...best].filter(([, h]) => h.state === "need").length, fin = [...best].filter(([, h]) => h.state === "done").length;
     say("checksay", n ? `${plural(n, "company", "companies")} replied.` + (need ? ` ${need} ${need === 1 ? "needs" : "need"} something from you.` : "") + (fin ? ` ${fin} done.` : "") : "No new replies. Companies often take up to 45 days.");
@@ -315,6 +315,8 @@ async function check() {
   } catch (e) { say("checksay", why(e)); }
   finally { $("check").disabled = false; draw(); stamp(); }
 }
+// A form that was sent, and a step already worked out, outlive the next stock reply. Only "it's done" or a link to click changes them.
+const settled = (r, hit) => hit.state !== "done" && !hit.link && (r.state !== "need" && /\bsubmitted [A-Z][a-z]{2} \d/.test(r.note || "") || r.state === "need" && hit.state === "need" && !!r.ask);
 // The sentence that decided it, which says more than "Thank you for contacting us".
 function noteFrom(t, state) {
   const all = sentences(t), hit = state === "need" ? all.find(x => BLOCKED.test(x)) || all.find(x => TODO.test(x) && !NOT_YET.test(x)) : state === "done" ? all.find(x => GONE.test(x)) : all.find(x => /will be (deleted|removed|redacted|suppressed)|within .{0,20}days/i.test(x));
