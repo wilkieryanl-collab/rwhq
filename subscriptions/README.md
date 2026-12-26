@@ -2,10 +2,12 @@
 
 A private claude.ai artifact that lists recurring charges, groups overlaps, and opens each vendor's cancel page in one click.
 
-- `index.html`: layout and styles. `watch.js`: which show, league or channel is on which service, and which TV plans a watch list makes necessary. `app.js`: everything else. No build step.
-- Four tabs: Home, Decide (questions, ready to cancel, overlaps), Watching (the watch list), All.
+- `index.html`: layout and styles. `watch.js`: which show, league or channel is on which service, and which TV plans a watch list makes necessary. `logos.js`: service marks from Simple Icons (CC0). `app.js`: everything else. No build step.
+- Three tabs. Next shows one thing at a time (`deck()` builds the queue: unfinished cancellations, ready cuts, questions by yearly amount, then maybes). TV holds the watch list. All has the list, the overlap grids and the bills.
+- Pink is only for a cancellation the app advises. Everything else gets a quiet "Cancel it anyway".
 - A verdict comes from, in order: the owner's own choice, the watch list, answers to questions, then the record's `verdict` and `why`. Nothing is called a cut while its question is open.
 - Record kinds: `sub`, `group` (with `jobs`, what each member covers), `ask` (a question whose options set verdicts), `about` (watch list and answers), `guide`, `meta`.
+- A `sub` with `rides` stops when the membership it names stops, so a membership is never advised as a cut while something riding on it is needed. `switched` on a sub marks a bundled service as activated. `about.later` holds what was put off for a week.
 - Listings in `watch.js` carry the date they were checked. Recheck them when TV rights or streaming homes move.
 - Records live in the artifact's private per-user database, never in this repo. This repo is public, so keep it that way.
 - Capabilities the artifact declares: `db`, `user`, `sample` (with web search and images), `comments` (the "Have Claude" buttons post a comment to Claude, only on a tap), and `mcp` for Gmail (`search_threads`, `get_message`, both read-only).
