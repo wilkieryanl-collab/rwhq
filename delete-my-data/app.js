@@ -502,7 +502,7 @@ async function hand(list, at) {
   try { for (const b of list) await write(b, { help: Date.now(), told: sent, tab: false, own: false, prog: "" }); went = keep("went", ""); } catch { at.disabled = false; oops(); return; }
   draw();
   flash(sent ? `Claude has ${list.length === 1 ? nick(list[0]) : `all ${list.length}`}. It only comes back for what has to be you.`
-    : `Saved to Claude's list, but Claude couldn't be told from here. The daily check will pick it up, or tap "Tell Claude".`);
+    : `Saved to Claude's list, but Claude couldn't be told from here. Tap "Tell Claude" to try again.`);
 }
 // Answers a company's question in the same Gmail thread.
 async function answer(b) {
